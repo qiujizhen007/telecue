@@ -1,0 +1,296 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#121416">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="TeleCue">
+  <link rel="manifest" href="manifest.json">
+  <link rel="apple-touch-icon" href="icon.svg">
+  <title>TeleCue 提词录像</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #121416;
+      --panel: #1b1e20;
+      --panel-2: #24282b;
+      --line: #343a3e;
+      --text: #f1f1ed;
+      --muted: #9ea6a8;
+      --accent: #d6f46a;
+      --accent-ink: #18200c;
+      --danger: #ff6b68;
+      --radius: 10px;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--text); font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    body { min-height: 100vh; }
+    button, input, textarea { font: inherit; }
+    button { cursor: pointer; }
+    .app-shell { min-height: 100vh; display: flex; flex-direction: column; }
+    .topbar { height: 68px; display: flex; align-items: center; justify-content: space-between; padding: 0 28px; border-bottom: 1px solid var(--line); background: #17191b; }
+    .brand { display: flex; gap: 12px; align-items: center; }
+    .brand-mark { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 8px; background: var(--accent); color: var(--accent-ink); font-weight: 900; font-size: 18px; }
+    .brand-name { font-size: 16px; font-weight: 720; letter-spacing: .01em; }
+    .brand-sub { color: var(--muted); font-size: 12px; margin-top: 2px; }
+    .top-actions { display: flex; align-items: center; gap: 10px; }
+    .status-chip { display: inline-flex; align-items: center; gap: 7px; padding: 7px 11px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); font-size: 12px; }
+    .status-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+    .icon-button, .quiet-button { border: 1px solid var(--line); background: transparent; color: var(--text); border-radius: 7px; min-height: 36px; padding: 0 12px; }
+    .icon-button:hover, .quiet-button:hover { border-color: #687176; background: #2a2f32; }
+    .workspace { width: min(1480px, 100%); margin: 0 auto; padding: 22px 28px 32px; flex: 1; }
+    .workspace-head { display: flex; align-items: end; justify-content: space-between; gap: 20px; margin-bottom: 18px; }
+    .eyebrow { color: var(--accent); text-transform: uppercase; letter-spacing: .14em; font-size: 10px; font-weight: 750; }
+    h1, h2, p { margin: 0; }
+    h1 { font-size: clamp(24px, 3vw, 34px); line-height: 1.08; letter-spacing: -.02em; margin-top: 7px; }
+    .head-note { color: var(--muted); max-width: 500px; text-align: right; line-height: 1.5; font-size: 13px; }
+    .studio { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(330px, .78fr); gap: 18px; min-height: 610px; }
+    .camera-card, .scripts-card { border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); overflow: hidden; }
+    .camera-card { display: flex; flex-direction: column; min-height: 610px; }
+    .camera-stage { position: relative; min-height: 0; flex: 1; background: #0b0d0e; overflow: hidden; }
+    #cameraVideo { width: 100%; height: 100%; min-height: 470px; display: block; object-fit: cover; transform: scaleX(-1); background: #0b0d0e; }
+    .camera-fallback { position: absolute; inset: 0; display: grid; place-items: center; padding: 30px; background: #101214; text-align: center; }
+    .camera-fallback[hidden] { display: none; }
+    .fallback-inner { max-width: 360px; }
+    .fallback-icon { width: 46px; height: 46px; display: grid; place-items: center; margin: 0 auto 14px; border: 1px solid #475055; border-radius: 50%; color: var(--accent); font-size: 20px; }
+    .fallback-title { font-weight: 720; font-size: 15px; }
+    .fallback-copy { color: var(--muted); font-size: 13px; line-height: 1.55; margin-top: 8px; }
+    .teleprompter { position: absolute; left: 10%; right: 10%; top: 22%; height: 36%; display: flex; align-items: center; justify-content: center; overflow: hidden; padding: 16px 18px; border: 1px solid rgba(214, 244, 106, .55); border-radius: 8px; background: rgba(12, 14, 15, .72); touch-action: none; user-select: none; }
+    .teleprompter::before, .teleprompter::after { content: ""; position: absolute; left: 10px; right: 10px; height: 1px; background: rgba(214, 244, 106, .28); }
+    .teleprompter::before { top: 25%; } .teleprompter::after { bottom: 25%; }
+    .script-scroll { width: 100%; max-height: 100%; overflow: hidden; text-align: center; font-size: clamp(18px, 2.2vw, 28px); line-height: 1.45; font-weight: 650; text-shadow: 0 2px 12px #000; white-space: pre-wrap; }
+    .teleprompter.paused { border-color: var(--accent); background: rgba(12, 14, 15, .84); }
+    .prompt-state { position: absolute; left: 14px; top: 12px; display: inline-flex; gap: 6px; align-items: center; padding: 5px 8px; border: 1px solid rgba(255,255,255,.18); border-radius: 5px; background: rgba(0,0,0,.35); color: #e4e9e6; font-size: 11px; }
+    .prompt-state strong { color: var(--accent); font-weight: 700; }
+    .stage-top { position: absolute; top: 14px; left: 16px; right: 16px; display: flex; align-items: center; justify-content: space-between; pointer-events: none; }
+    .live-label { display: inline-flex; gap: 7px; align-items: center; padding: 6px 9px; background: rgba(0,0,0,.42); border-radius: 5px; color: white; font-size: 11px; font-weight: 700; letter-spacing: .08em; }
+    .live-label i { width: 7px; height: 7px; display: block; border-radius: 50%; background: var(--danger); }
+    .timer { padding: 6px 9px; background: rgba(0,0,0,.42); border-radius: 5px; font-variant-numeric: tabular-nums; font-size: 12px; }
+    .camera-controls { display: flex; align-items: center; gap: 12px; min-height: 82px; padding: 15px 18px; border-top: 1px solid var(--line); background: var(--panel); }
+    .primary-button { border: 0; border-radius: 7px; min-height: 42px; padding: 0 18px; background: var(--accent); color: var(--accent-ink); font-weight: 780; }
+    .primary-button:hover { filter: brightness(1.07); }
+    .record-button { display: inline-flex; align-items: center; gap: 9px; }
+    .record-dot { width: 12px; height: 12px; border-radius: 50%; background: var(--danger); }
+    .recording .record-dot { border-radius: 3px; }
+    .control-copy { color: var(--muted); font-size: 12px; line-height: 1.4; }
+    .control-spacer { flex: 1; }
+    .control-button { min-height: 38px; padding: 0 12px; border-radius: 7px; border: 1px solid var(--line); background: var(--panel-2); color: var(--text); }
+    .control-button:hover { border-color: #6d777c; }
+    .scripts-card { display: flex; flex-direction: column; min-height: 610px; }
+    .scripts-head { display: flex; align-items: start; justify-content: space-between; gap: 12px; padding: 19px 18px 15px; border-bottom: 1px solid var(--line); }
+    .scripts-head h2 { font-size: 17px; }
+    .scripts-meta { color: var(--muted); font-size: 12px; margin-top: 5px; }
+    .script-list { flex: 1; overflow: auto; padding: 9px; }
+    .script-item { display: block; width: 100%; text-align: left; padding: 13px 12px; border: 1px solid transparent; border-radius: 7px; background: transparent; color: var(--text); }
+    .script-item + .script-item { margin-top: 3px; }
+    .script-item:hover { background: #252a2d; }
+    .script-item.active { border-color: rgba(214,244,106,.48); background: #252a24; }
+    .script-item-title { font-size: 14px; font-weight: 680; }
+    .script-item-meta { display: flex; justify-content: space-between; gap: 8px; color: var(--muted); font-size: 11px; margin-top: 7px; }
+    .status-tag { color: var(--accent); }
+    .editor { padding: 15px 18px 18px; border-top: 1px solid var(--line); }
+    .field-label { display: block; margin-bottom: 7px; color: var(--muted); font-size: 11px; font-weight: 680; letter-spacing: .04em; }
+    .text-input, .text-area { width: 100%; border: 1px solid var(--line); border-radius: 7px; outline: none; color: var(--text); background: #111315; padding: 10px 11px; }
+    .text-input:focus, .text-area:focus { border-color: var(--accent); }
+    .text-area { resize: vertical; min-height: 106px; line-height: 1.5; }
+    .editor-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 9px; }
+    .word-count { color: var(--muted); font-size: 11px; }
+    .small-button { min-height: 34px; padding: 0 11px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel-2); color: var(--text); font-size: 12px; }
+    .small-button.save { border-color: transparent; background: var(--accent); color: var(--accent-ink); font-weight: 750; }
+    .speed-dock { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 12px; padding: 12px 18px; border-top: 1px solid var(--line); background: #17191b; }
+    .speed-label { font-size: 12px; color: var(--muted); }
+    .speed-value { color: var(--accent); font-size: 13px; font-variant-numeric: tabular-nums; font-weight: 760; }
+    input[type=range] { width: 100%; accent-color: var(--accent); }
+    .toast { position: fixed; bottom: 24px; left: 50%; transform: translate(-50%, 16px); opacity: 0; pointer-events: none; padding: 11px 14px; border: 1px solid var(--line); border-radius: 7px; background: #24292b; color: var(--text); font-size: 13px; transition: .2s ease; z-index: 10; }
+    .toast.show { opacity: 1; transform: translate(-50%, 0); }
+    .modal-backdrop { position: fixed; inset: 0; display: grid; place-items: center; padding: 18px; background: rgba(0,0,0,.65); z-index: 20; }
+    .modal-backdrop[hidden] { display: none; }
+    .modal { width: min(450px, 100%); border: 1px solid var(--line); border-radius: 10px; background: var(--panel); padding: 20px; }
+    .modal h2 { font-size: 18px; }
+    .modal p { margin-top: 8px; color: var(--muted); font-size: 13px; line-height: 1.5; }
+    .modal-actions { display: flex; justify-content: flex-end; gap: 9px; margin-top: 18px; }
+    @media (max-width: 980px) {
+      .workspace { padding: 18px 18px 26px; }
+      .studio { grid-template-columns: 1fr; }
+      .scripts-card { min-height: auto; }
+      .script-list { max-height: 220px; }
+      .head-note { text-align: left; }
+      .workspace-head { align-items: start; flex-direction: column; }
+    }
+    @media (max-width: 560px) {
+      .topbar { height: auto; min-height: 62px; padding: 12px 16px; }
+      .brand-sub, .status-chip { display: none; }
+      .workspace { padding: 16px 12px 22px; }
+      h1 { font-size: 25px; }
+      .camera-card { min-height: 540px; }
+      #cameraVideo { min-height: 390px; }
+      .teleprompter { left: 6%; right: 6%; top: 22%; height: 38%; }
+      .camera-controls { flex-wrap: wrap; min-height: 106px; }
+      .control-copy { order: 3; width: 100%; }
+      .speed-dock { padding: 12px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">T</div>
+        <div><div class="brand-name">TeleCue</div><div class="brand-sub">录得自然，说得从容</div></div>
+      </div>
+      <div class="top-actions">
+        <span class="status-chip"><span class="status-dot"></span><span id="deviceStatus">等待相机</span></span>
+        <button class="quiet-button" id="helpButton" type="button">使用说明</button>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <div class="workspace-head">
+        <div><div class="eyebrow">Recording studio</div><h1>把注意力留给镜头。</h1></div>
+        <p class="head-note">提词只在预览层显示，不会写入视频。按住文字区域可暂停，拖动可回看上一句。</p>
+      </div>
+
+      <section class="studio" aria-label="提词录像工作台">
+        <section class="camera-card">
+          <div class="camera-stage" id="cameraStage">
+            <video id="cameraVideo" autoplay muted playsinline aria-label="前置摄像头预览"></video>
+            <div class="camera-fallback" id="cameraFallback">
+              <div class="fallback-inner"><div class="fallback-icon">◉</div><div class="fallback-title">相机预览尚未开启</div><div class="fallback-copy" id="fallbackCopy">点击“开启相机”允许浏览器使用摄像头和麦克风。若浏览器不支持，将继续以演示模式使用提词器。</div><button class="primary-button" id="enableCameraButton" type="button" style="margin-top:16px">开启相机</button></div>
+            </div>
+            <div class="stage-top"><span class="live-label"><i></i><span id="liveText">PREVIEW</span></span><span class="timer" id="timer">00:00</span></div>
+            <div class="teleprompter" id="teleprompter" role="slider" aria-label="提词区域，按住暂停，拖动调整位置" tabindex="0">
+              <span class="prompt-state"><strong id="promptState">自动</strong><span id="promptHint">轻点暂停</span></span>
+              <div class="script-scroll" id="scriptScroll"></div>
+            </div>
+          </div>
+          <div class="camera-controls">
+            <button class="primary-button record-button" id="recordButton" type="button"><span class="record-dot"></span><span id="recordLabel">开始录制</span></button>
+            <span class="control-copy" id="recordCopy">录制时提词仍在预览层，视频不会包含文字。</span>
+            <span class="control-spacer"></span>
+            <button class="control-button" id="resetPromptButton" type="button">回到开头</button>
+            <button class="control-button" id="flipCameraButton" type="button" title="切换前后摄像头">切换镜头</button>
+          </div>
+          <div class="speed-dock">
+            <span class="speed-label">提词速度</span>
+            <input id="speedRange" type="range" min="180" max="380" step="20" value="260" aria-label="提词速度">
+            <span class="speed-value" id="speedValue">260 字/分钟</span>
+          </div>
+        </section>
+
+        <aside class="scripts-card">
+          <div class="scripts-head"><div><h2>我的稿件</h2><div class="scripts-meta" id="scriptSummary">3 份稿件 · 当前未录制</div></div><button class="small-button" id="newScriptButton" type="button">＋ 新建</button></div>
+          <div class="script-list" id="scriptList"></div>
+          <div class="editor">
+            <label class="field-label" for="scriptTitle">标题</label>
+            <input class="text-input" id="scriptTitle" type="text" maxlength="80" autocomplete="off">
+            <label class="field-label" for="scriptBody" style="margin-top:12px">正文</label>
+            <textarea class="text-area" id="scriptBody" rows="5"></textarea>
+            <div class="editor-row"><span class="word-count" id="wordCount">0 字 · 预计 0:00</span><button class="small-button save" id="saveScriptButton" type="button">保存稿件</button></div>
+          </div>
+        </aside>
+      </section>
+    </main>
+  </div>
+  <div class="toast" id="toast" role="status"></div>
+  <div class="modal-backdrop" id="helpModal" hidden><div class="modal" role="dialog" aria-modal="true" aria-labelledby="helpTitle"><h2 id="helpTitle">三步开始</h2><p>1. 开启相机并允许摄像头、麦克风权限。<br>2. 选择或编辑稿件，拖动速度滑块。<br>3. 录制时按住提词区域暂停，向上或向下拖动可定位；松手后保持暂停，轻点恢复。</p><div class="modal-actions"><button class="primary-button" id="closeHelpButton" type="button">知道了</button></div></div></div>
+
+  <script>
+    const seedScripts = [
+      { id: 'intro', title: '产品开场 · 30 秒', status: '待拍', body: '大家好，今天用三十秒，介绍一个能让表达更自然的小工具。它把稿件放在镜头旁边，让你保持眼神交流，也不用担心忘词。准备好了吗？我们开始。' },
+      { id: 'story', title: '品牌故事 · 1 分钟', status: '待拍', body: '真正打动人的表达，不是把每个字都说得完美，而是让对方感受到你正在认真交流。我们做 TeleCue，就是希望每个人都能更专注地讲出自己的故事。' },
+      { id: 'demo', title: '功能演示 · 45 秒', status: '已拍', body: '先选择一份稿件，再设置适合自己的速度。开始录制之后，提词会自动向上滚动。按住文字可以暂停，拖动可以回到上一句，轻点就能继续。' }
+    ];
+    const $ = (id) => document.getElementById(id);
+    let scripts = JSON.parse(localStorage.getItem('telecue-scripts') || 'null') || seedScripts;
+    let activeId = scripts[0].id;
+    let stream = null;
+    let recorder = null;
+    let recordedChunks = [];
+    let recording = false;
+    let elapsed = 0;
+    let timerInterval = null;
+    let promptOffset = 0;
+    let promptPaused = false;
+    let promptLoop = null;
+    let pointerStartY = null;
+    let pointerStartOffset = null;
+    let pointerDownAt = 0;
+    let pointerMoved = false;
+    let suppressPromptClick = false;
+    let facingMode = 'user';
+
+    function activeScript() { return scripts.find(s => s.id === activeId) || scripts[0]; }
+    function countWords(text) { return text.trim().replace(/\s+/g, '').length; }
+    function formatDuration(seconds) { const m = Math.floor(seconds / 60); const s = Math.floor(seconds % 60).toString().padStart(2, '0'); return `${m}:${s}`; }
+    function toast(message) { const el = $('toast'); el.textContent = message; el.classList.add('show'); clearTimeout(toast.timer); toast.timer = setTimeout(() => el.classList.remove('show'), 2600); }
+
+    function renderScripts() {
+      $('scriptList').innerHTML = scripts.map(script => {
+        const words = countWords(script.body);
+        return `<button class="script-item ${script.id === activeId ? 'active' : ''}" data-id="${script.id}" type="button"><div class="script-item-title">${escapeHtml(script.title)}</div><div class="script-item-meta"><span>${words} 字 · ${formatDuration(words / 260 * 60)}</span><span class="status-tag">${script.status}</span></div></button>`;
+      }).join('');
+      document.querySelectorAll('.script-item').forEach(button => button.addEventListener('click', () => selectScript(button.dataset.id)));
+      $('scriptSummary').textContent = `${scripts.length} 份稿件 · ${recording ? '正在录制' : '当前未录制'}`;
+    }
+    function escapeHtml(value) { return value.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+    function selectScript(id) { activeId = id; const script = activeScript(); $('scriptTitle').value = script.title; $('scriptBody').value = script.body; promptOffset = 0; renderPrompt(); renderScripts(); updateWordCount(); }
+    function updateWordCount() { const words = countWords($('scriptBody').value); $('wordCount').textContent = `${words} 字 · 预计 ${formatDuration(words / Number($('speedRange').value) * 60)}`; }
+    function renderPrompt() { $('scriptScroll').textContent = activeScript().body; $('scriptScroll').style.transform = `translateY(${promptOffset}px)`; }
+    function persist() { localStorage.setItem('telecue-scripts', JSON.stringify(scripts)); }
+
+    async function enableCamera() {
+      if (!navigator.mediaDevices?.getUserMedia) { useDemoMode('当前环境不支持相机权限，请使用 Safari 或 Chrome 的安全页面打开。'); return; }
+      try {
+        if (stream) stream.getTracks().forEach(track => track.stop());
+        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode }, audio: true });
+        $('cameraVideo').srcObject = stream; $('cameraFallback').hidden = true; $('deviceStatus').textContent = '相机已连接'; $('liveText').textContent = 'PREVIEW';
+        $('recordButton').disabled = false; toast('相机和麦克风已准备好');
+      } catch (error) { useDemoMode(error.name === 'NotAllowedError' ? '权限被拒绝。可在浏览器地址栏的相机设置中重新允许。' : '相机暂时不可用，将以演示模式运行提词器。'); }
+    }
+    function useDemoMode(message) { $('cameraFallback').hidden = false; $('fallbackCopy').textContent = message; $('deviceStatus').textContent = '演示模式'; $('recordButton').disabled = false; toast('已进入演示模式'); }
+    async function toggleCamera() { facingMode = facingMode === 'user' ? 'environment' : 'user'; await enableCamera(); }
+
+    function updateTimer() { $('timer').textContent = formatDuration(elapsed); }
+    function startRecording() {
+      if (!stream) { toast('请先开启相机；当前将只运行提词演示'); recording = true; setRecordingUi(); startPrompt(); startClock(); return; }
+      recordedChunks = [];
+      try { recorder = new MediaRecorder(stream, { mimeType: 'video/webm' }); } catch { recorder = new MediaRecorder(stream); }
+      recorder.ondataavailable = event => { if (event.data.size) recordedChunks.push(event.data); };
+      recorder.onstop = saveRecording;
+      recorder.start(); recording = true; setRecordingUi(); startPrompt(); startClock();
+    }
+    function stopRecording() { if (recorder && recorder.state !== 'inactive') recorder.stop(); recording = false; setRecordingUi(); stopClock(); stopPrompt(); if (!recorder) toast('演示已结束，开启相机后即可保存视频'); }
+    function saveRecording() { const blob = new Blob(recordedChunks, { type: recorder.mimeType || 'video/webm' }); const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = `telecue-${new Date().toISOString().slice(0,10)}.webm`; link.click(); URL.revokeObjectURL(link.href); toast('视频已导出，可保存到相册'); }
+    function setRecordingUi() { document.body.classList.toggle('recording', recording); $('recordLabel').textContent = recording ? '停止录制' : '开始录制'; $('recordCopy').textContent = recording ? '录像进行中，轻点提词区域可恢复滚动。' : '录制时提词仍在预览层，视频不会包含文字。'; $('liveText').textContent = recording ? 'REC' : 'PREVIEW'; renderScripts(); }
+    function startClock() { elapsed = 0; updateTimer(); clearInterval(timerInterval); timerInterval = setInterval(() => { elapsed += 1; updateTimer(); }, 1000); }
+    function stopClock() { clearInterval(timerInterval); timerInterval = null; }
+    function startPrompt() { stopPrompt(); promptLoop = setInterval(() => { if (!promptPaused) { const speed = Number($('speedRange').value); promptOffset -= speed / 3600; $('scriptScroll').style.transform = `translateY(${promptOffset}px)`; } }, 16); }
+    function stopPrompt() { clearInterval(promptLoop); promptLoop = null; }
+    function setPromptPaused(value) { promptPaused = value; $('teleprompter').classList.toggle('paused', promptPaused); $('promptState').textContent = promptPaused ? '已暂停' : '自动'; $('promptHint').textContent = promptPaused ? '轻点继续' : '轻点暂停'; }
+    function resetPrompt() { promptOffset = 0; renderPrompt(); toast('提词已回到开头'); }
+
+    $('enableCameraButton').addEventListener('click', enableCamera);
+    $('flipCameraButton').addEventListener('click', toggleCamera);
+    $('recordButton').addEventListener('click', () => recording ? stopRecording() : startRecording());
+    $('resetPromptButton').addEventListener('click', resetPrompt);
+    $('speedRange').addEventListener('input', event => { $('speedValue').textContent = `${event.target.value} 字/分钟`; updateWordCount(); });
+    $('newScriptButton').addEventListener('click', () => { const id = `script-${Date.now()}`; scripts.unshift({ id, title: '未命名稿件', status: '待拍', body: '在这里输入你的口播稿件。' }); persist(); selectScript(id); toast('已新建稿件'); });
+    $('saveScriptButton').addEventListener('click', () => { const script = activeScript(); script.title = $('scriptTitle').value.trim() || '未命名稿件'; script.body = $('scriptBody').value.trim() || '在这里输入你的口播稿件。'; script.status = '待拍'; persist(); renderScripts(); renderPrompt(); updateWordCount(); toast('稿件已保存'); });
+    $('scriptBody').addEventListener('input', updateWordCount);
+    $('helpButton').addEventListener('click', () => $('helpModal').hidden = false);
+    $('closeHelpButton').addEventListener('click', () => $('helpModal').hidden = true);
+    $('helpModal').addEventListener('click', event => { if (event.target === $('helpModal')) $('helpModal').hidden = true; });
+    $('teleprompter').addEventListener('pointerdown', event => { pointerStartY = event.clientY; pointerStartOffset = promptOffset; pointerDownAt = Date.now(); pointerMoved = false; suppressPromptClick = false; $('teleprompter').setPointerCapture(event.pointerId); setPromptPaused(true); });
+    $('teleprompter').addEventListener('pointermove', event => { if (pointerStartY === null) return; const delta = event.clientY - pointerStartY; if (Math.abs(delta) > 4) pointerMoved = true; promptOffset = pointerStartOffset + delta; $('scriptScroll').style.transform = `translateY(${promptOffset}px)`; });
+    $('teleprompter').addEventListener('pointerup', event => { suppressPromptClick = pointerMoved || Date.now() - pointerDownAt > 220; pointerStartY = null; pointerStartOffset = null; $('teleprompter').releasePointerCapture?.(event.pointerId); });
+    $('teleprompter').addEventListener('pointercancel', () => { suppressPromptClick = true; pointerStartY = null; pointerStartOffset = null; });
+    $('teleprompter').addEventListener('click', () => { if (suppressPromptClick) { suppressPromptClick = false; return; } setPromptPaused(!promptPaused); });
+    $('teleprompter').addEventListener('keydown', event => { if (event.key === ' ' || event.key === 'Enter') { event.preventDefault(); setPromptPaused(!promptPaused); } });
+
+    selectScript(activeId); setPromptPaused(false); $('recordButton').disabled = false;
+    if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
+  </script>
+</body>
+</html>
