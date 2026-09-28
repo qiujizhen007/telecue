@@ -1,0 +1,18 @@
+{
+  "name": "TeleCue 提词录像",
+  "short_name": "TeleCue",
+  "description": "用提词器保持自然表达，同时完成手机录像。",
+  "start_url": "./telecue.html",
+  "display": "standalone",
+  "background_color": "#121416",
+  "theme_color": "#121416",
+  "orientation": "portrait",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
