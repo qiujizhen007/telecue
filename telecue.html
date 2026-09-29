@@ -137,6 +137,7 @@
       .speed-dock { padding: 12px; }
       .camera-settings { grid-template-columns: 1fr 1fr; padding: 12px; }
       .setting-control.exposure-setting { grid-column: 1 / -1; }
+      .setting-control.image-setting { grid-column: 1 / -1; }
     }
   </style>
 </head>
@@ -193,7 +194,15 @@
               <span class="setting-title"><span>曝光补偿</span><span class="setting-value" id="exposureValue">设备默认</span></span>
               <input id="exposureRange" type="range" min="-2" max="2" step="0.1" value="0" disabled aria-label="摄像头曝光补偿">
             </label>
-            <div class="setting-help" id="cameraSettingsHelp">请先开启相机。画幅会应用到导出视频；曝光调节取决于浏览器和摄像头支持。</div>
+            <label class="setting-control image-setting">
+              <span class="setting-title"><span>画面亮度</span><span class="setting-value" id="brightnessValue">0%</span></span>
+              <input id="brightnessRange" type="range" min="-40" max="40" step="5" value="0" aria-label="画面亮度">
+            </label>
+            <label class="setting-control image-setting">
+              <span class="setting-title"><span>画面对比度</span><span class="setting-value" id="contrastValue">100%</span></span>
+              <input id="contrastRange" type="range" min="80" max="130" step="5" value="100" aria-label="画面对比度">
+            </label>
+            <div class="setting-help" id="cameraSettingsHelp">请先开启相机。亮度和对比度会应用到预览及导出视频。</div>
           </div>
         </section>
 
@@ -239,6 +248,8 @@
     let suppressPromptClick = false;
     let facingMode = 'user';
     let exposureCapability = null;
+    let brightness = 0;
+    let contrast = 100;
     let recordingCanvas = null;
     let canvasFrame = 0;
 
@@ -293,8 +304,8 @@
     }
     function updateCameraHelp() {
       $('cameraSettingsHelp').textContent = exposureCapability
-        ? '曝光补偿仅在摄像头支持时可调；画幅会裁切并写入导出视频。'
-        : '当前浏览器/摄像头不提供曝光补偿控制；画幅会裁切并写入导出视频。';
+        ? '曝光补偿仅在摄像头支持时可调；亮度和对比度会应用到导出视频。'
+        : '当前浏览器/摄像头不提供曝光补偿控制；可用亮度和对比度改善画面。';
     }
     async function applyExposure() {
       if (!exposureCapability || !stream) return;
@@ -328,6 +339,7 @@
         if (sourceRatio > targetRatio) { sw = sourceHeight * targetRatio; sx = (sourceWidth - sw) / 2; }
         else { sh = sourceWidth / targetRatio; sy = (sourceHeight - sh) / 2; }
         context.save();
+        context.filter = `brightness(${100 + brightness}%) contrast(${contrast}%)`;
         if (facingMode === 'user') { context.translate(width, 0); context.scale(-1, 1); }
         context.drawImage(video, sx, sy, sw, sh, 0, 0, width, height);
         context.restore();
@@ -370,6 +382,16 @@
     $('resetPromptButton').addEventListener('click', resetPrompt);
     $('speedRange').addEventListener('input', event => { $('speedValue').textContent = `${event.target.value} 字/分钟`; updateWordCount(); });
     $('exposureRange').addEventListener('input', applyExposure);
+    function updateImageAdjustments() {
+      brightness = Number($('brightnessRange').value);
+      contrast = Number($('contrastRange').value);
+      $('brightnessValue').textContent = `${brightness > 0 ? '+' : ''}${brightness}%`;
+      $('contrastValue').textContent = `${contrast}%`;
+      $('cameraVideo').style.filter = `brightness(${100 + brightness}%) contrast(${contrast}%)`;
+    }
+    $('brightnessRange').addEventListener('input', updateImageAdjustments);
+    $('contrastRange').addEventListener('input', updateImageAdjustments);
+    updateImageAdjustments();
     $('aspectSelect').addEventListener('change', () => { $('cameraStage').style.aspectRatio = $('aspectSelect').value === '3:4' ? '3 / 4' : '9 / 16'; });
     $('newScriptButton').addEventListener('click', () => { const id = `script-${Date.now()}`; scripts.unshift({ id, title: '未命名稿件', status: '待拍', body: '在这里输入你的口播稿件。' }); persist(); selectScript(id); toast('已新建稿件'); });
     $('saveScriptButton').addEventListener('click', () => { const script = activeScript(); script.title = $('scriptTitle').value.trim() || '未命名稿件'; script.body = $('scriptBody').value.trim() || '在这里输入你的口播稿件。'; script.status = '待拍'; persist(); renderScripts(); renderPrompt(); updateWordCount(); toast('稿件已保存'); });
