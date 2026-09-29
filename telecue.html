@@ -49,8 +49,8 @@
     .studio { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(330px, .78fr); gap: 18px; min-height: 610px; }
     .camera-card, .scripts-card { border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); overflow: hidden; }
     .camera-card { display: flex; flex-direction: column; min-height: 610px; }
-    .camera-stage { position: relative; min-height: 0; flex: 1; background: #0b0d0e; overflow: hidden; }
-    #cameraVideo { width: 100%; height: 100%; min-height: 470px; display: block; object-fit: cover; transform: scaleX(-1); background: #0b0d0e; }
+    .camera-stage { position: relative; flex: none; width: min(100%, 440px); max-height: 68svh; aspect-ratio: 9 / 16; margin: 0 auto; background: #0b0d0e; overflow: hidden; }
+    #cameraVideo { width: 100%; height: 100%; display: block; object-fit: cover; transform: scaleX(-1); background: #0b0d0e; }
     .camera-fallback { position: absolute; inset: 0; display: grid; place-items: center; padding: 30px; background: #101214; text-align: center; }
     .camera-fallback[hidden] { display: none; }
     .fallback-inner { max-width: 360px; }
@@ -100,6 +100,12 @@
     .small-button { min-height: 34px; padding: 0 11px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel-2); color: var(--text); font-size: 12px; }
     .small-button.save { border-color: transparent; background: var(--accent); color: var(--accent-ink); font-weight: 750; }
     .speed-dock { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 12px; padding: 12px 18px; border-top: 1px solid var(--line); background: #17191b; }
+    .camera-settings { display: grid; grid-template-columns: minmax(150px, .7fr) minmax(180px, 1fr) minmax(120px, .8fr); align-items: center; gap: 14px; padding: 12px 18px; border-top: 1px solid var(--line); background: #17191b; }
+    .setting-control { min-width: 0; }
+    .setting-control select { width: 100%; min-height: 36px; border: 1px solid var(--line); border-radius: 6px; padding: 0 9px; color: var(--text); background: var(--panel-2); }
+    .setting-title { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 5px; color: var(--muted); font-size: 11px; }
+    .setting-value { color: var(--accent); white-space: nowrap; }
+    .setting-help { grid-column: 1 / -1; color: var(--muted); font-size: 11px; line-height: 1.4; }
     .speed-label { font-size: 12px; color: var(--muted); }
     .speed-value { color: var(--accent); font-size: 13px; font-variant-numeric: tabular-nums; font-weight: 760; }
     input[type=range] { width: 100%; accent-color: var(--accent); }
@@ -124,12 +130,13 @@
       .brand-sub, .status-chip { display: none; }
       .workspace { padding: 16px 12px 22px; }
       h1 { font-size: 25px; }
-      .camera-card { min-height: 540px; }
-      #cameraVideo { min-height: 390px; }
+      .camera-card { min-height: auto; }
       .teleprompter { left: 6%; right: 6%; top: 22%; height: 38%; }
       .camera-controls { flex-wrap: wrap; min-height: 106px; }
       .control-copy { order: 3; width: 100%; }
       .speed-dock { padding: 12px; }
+      .camera-settings { grid-template-columns: 1fr 1fr; padding: 12px; }
+      .setting-control.exposure-setting { grid-column: 1 / -1; }
     }
   </style>
 </head>
@@ -177,6 +184,17 @@
             <input id="speedRange" type="range" min="180" max="380" step="20" value="260" aria-label="提词速度">
             <span class="speed-value" id="speedValue">260 字/分钟</span>
           </div>
+          <div class="camera-settings" aria-label="摄像头设置">
+            <label class="setting-control">
+              <span class="setting-title">录像画幅</span>
+              <select id="aspectSelect" aria-label="录像画幅"><option value="9:16">9:16 竖屏</option><option value="3:4">3:4 竖屏</option></select>
+            </label>
+            <label class="setting-control exposure-setting">
+              <span class="setting-title"><span>曝光补偿</span><span class="setting-value" id="exposureValue">设备默认</span></span>
+              <input id="exposureRange" type="range" min="-2" max="2" step="0.1" value="0" disabled aria-label="摄像头曝光补偿">
+            </label>
+            <div class="setting-help" id="cameraSettingsHelp">请先开启相机。画幅会应用到导出视频；曝光调节取决于浏览器和摄像头支持。</div>
+          </div>
         </section>
 
         <aside class="scripts-card">
@@ -220,6 +238,9 @@
     let pointerMoved = false;
     let suppressPromptClick = false;
     let facingMode = 'user';
+    let exposureCapability = null;
+    let recordingCanvas = null;
+    let canvasFrame = 0;
 
     function activeScript() { return scripts.find(s => s.id === activeId) || scripts[0]; }
     function countWords(text) { return text.trim().replace(/\s+/g, '').length; }
@@ -246,24 +267,96 @@
         if (stream) stream.getTracks().forEach(track => track.stop());
         stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode }, audio: true });
         $('cameraVideo').srcObject = stream; $('cameraFallback').hidden = true; $('deviceStatus').textContent = '相机已连接'; $('liveText').textContent = 'PREVIEW';
+        updateExposureControl(); updateCameraHelp();
         $('recordButton').disabled = false; toast('相机和麦克风已准备好');
       } catch (error) { useDemoMode(error.name === 'NotAllowedError' ? '权限被拒绝。可在浏览器地址栏的相机设置中重新允许。' : '相机暂时不可用，将以演示模式运行提词器。'); }
     }
     function useDemoMode(message) { $('cameraFallback').hidden = false; $('fallbackCopy').textContent = message; $('deviceStatus').textContent = '演示模式'; $('recordButton').disabled = false; toast('已进入演示模式'); }
     async function toggleCamera() { facingMode = facingMode === 'user' ? 'environment' : 'user'; await enableCamera(); }
 
+    function updateExposureControl() {
+      const track = stream?.getVideoTracks()[0];
+      const capabilities = track?.getCapabilities?.();
+      exposureCapability = capabilities?.exposureCompensation || null;
+      const input = $('exposureRange');
+      if (!exposureCapability) {
+        input.disabled = true;
+        $('exposureValue').textContent = '不支持';
+        return;
+      }
+      input.min = exposureCapability.min;
+      input.max = exposureCapability.max;
+      input.step = exposureCapability.step || 0.1;
+      input.value = Math.min(exposureCapability.max, Math.max(exposureCapability.min, 0));
+      input.disabled = recording;
+      $('exposureValue').textContent = `${Number(input.value).toFixed(1)} EV`;
+    }
+    function updateCameraHelp() {
+      $('cameraSettingsHelp').textContent = exposureCapability
+        ? '曝光补偿仅在摄像头支持时可调；画幅会裁切并写入导出视频。'
+        : '当前浏览器/摄像头不提供曝光补偿控制；画幅会裁切并写入导出视频。';
+    }
+    async function applyExposure() {
+      if (!exposureCapability || !stream) return;
+      const input = $('exposureRange');
+      const value = Number(input.value);
+      try {
+        await stream.getVideoTracks()[0].applyConstraints({ advanced: [{ exposureCompensation: value }] });
+        $('exposureValue').textContent = `${value.toFixed(1)} EV`;
+      } catch {
+        input.disabled = true;
+        exposureCapability = null;
+        $('exposureValue').textContent = '不支持';
+        updateCameraHelp();
+      }
+    }
+
+    function makeRecordingStream() {
+      const [width, height] = $('aspectSelect').value === '3:4' ? [960, 1280] : [720, 1280];
+      const canvas = document.createElement('canvas');
+      canvas.width = width; canvas.height = height;
+      recordingCanvas = canvas;
+      const context = canvas.getContext('2d', { alpha: false });
+      const draw = () => {
+        if (!recording || !stream) return;
+        const video = $('cameraVideo');
+        const sourceWidth = video.videoWidth || width;
+        const sourceHeight = video.videoHeight || height;
+        const sourceRatio = sourceWidth / sourceHeight;
+        const targetRatio = width / height;
+        let sx = 0, sy = 0, sw = sourceWidth, sh = sourceHeight;
+        if (sourceRatio > targetRatio) { sw = sourceHeight * targetRatio; sx = (sourceWidth - sw) / 2; }
+        else { sh = sourceWidth / targetRatio; sy = (sourceHeight - sh) / 2; }
+        context.save();
+        if (facingMode === 'user') { context.translate(width, 0); context.scale(-1, 1); }
+        context.drawImage(video, sx, sy, sw, sh, 0, 0, width, height);
+        context.restore();
+        canvasFrame = requestAnimationFrame(draw);
+      };
+      recording = true;
+      draw();
+      const output = canvas.captureStream(30);
+      stream.getAudioTracks().forEach(track => output.addTrack(track));
+      return output;
+    }
+
     function updateTimer() { $('timer').textContent = formatDuration(elapsed); }
     function startRecording() {
       if (!stream) { toast('请先开启相机；当前将只运行提词演示'); recording = true; setRecordingUi(); startPrompt(); startClock(); return; }
       recordedChunks = [];
-      try { recorder = new MediaRecorder(stream, { mimeType: 'video/webm' }); } catch { recorder = new MediaRecorder(stream); }
+      recording = false;
+      const recordingStream = makeRecordingStream();
+      const preferredTypes = ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm'];
+      const supportedType = preferredTypes.find(type => MediaRecorder.isTypeSupported?.(type));
+      try { recorder = supportedType ? new MediaRecorder(recordingStream, { mimeType: supportedType }) : new MediaRecorder(recordingStream); }
+      catch { recorder = new MediaRecorder(recordingStream); }
       recorder.ondataavailable = event => { if (event.data.size) recordedChunks.push(event.data); };
       recorder.onstop = saveRecording;
       recorder.start(); recording = true; setRecordingUi(); startPrompt(); startClock();
     }
-    function stopRecording() { if (recorder && recorder.state !== 'inactive') recorder.stop(); recording = false; setRecordingUi(); stopClock(); stopPrompt(); if (!recorder) toast('演示已结束，开启相机后即可保存视频'); }
-    function saveRecording() { const blob = new Blob(recordedChunks, { type: recorder.mimeType || 'video/webm' }); const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = `telecue-${new Date().toISOString().slice(0,10)}.webm`; link.click(); URL.revokeObjectURL(link.href); toast('视频已导出，可保存到相册'); }
-    function setRecordingUi() { document.body.classList.toggle('recording', recording); $('recordLabel').textContent = recording ? '停止录制' : '开始录制'; $('recordCopy').textContent = recording ? '录像进行中，轻点提词区域可恢复滚动。' : '录制时提词仍在预览层，视频不会包含文字。'; $('liveText').textContent = recording ? 'REC' : 'PREVIEW'; renderScripts(); }
+    function stopRecording() { if (recorder && recorder.state !== 'inactive') recorder.stop(); recording = false; cancelAnimationFrame(canvasFrame); recordingCanvas = null; setRecordingUi(); stopClock(); stopPrompt(); if (!recorder) toast('演示已结束，开启相机后即可保存视频'); }
+    function saveRecording() { const mimeType = recorder.mimeType || recordedChunks[0]?.type || 'video/webm'; const blob = new Blob(recordedChunks, { type: mimeType }); const extension = mimeType.includes('mp4') ? 'mp4' : 'webm'; const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = `telecue-${new Date().toISOString().slice(0,10)}.${extension}`; link.click(); setTimeout(() => URL.revokeObjectURL(link.href), 1000); toast(`视频已导出（${extension.toUpperCase()}）`); }
+    function setRecordingUi() { document.body.classList.toggle('recording', recording); $('recordLabel').textContent = recording ? '停止录制' : '开始录制'; $('recordCopy').textContent = recording ? '录像进行中，轻点提词区域可恢复滚动。' : '录制时提词仍在预览层，视频不会包含文字。'; $('liveText').textContent = recording ? 'REC' : 'PREVIEW'; $('aspectSelect').disabled = recording; $('exposureRange').disabled = recording || !exposureCapability; renderScripts(); }
     function startClock() { elapsed = 0; updateTimer(); clearInterval(timerInterval); timerInterval = setInterval(() => { elapsed += 1; updateTimer(); }, 1000); }
     function stopClock() { clearInterval(timerInterval); timerInterval = null; }
     function startPrompt() { stopPrompt(); promptLoop = setInterval(() => { if (!promptPaused) { const speed = Number($('speedRange').value); promptOffset -= speed / 3600; $('scriptScroll').style.transform = `translateY(${promptOffset}px)`; } }, 16); }
@@ -276,6 +369,8 @@
     $('recordButton').addEventListener('click', () => recording ? stopRecording() : startRecording());
     $('resetPromptButton').addEventListener('click', resetPrompt);
     $('speedRange').addEventListener('input', event => { $('speedValue').textContent = `${event.target.value} 字/分钟`; updateWordCount(); });
+    $('exposureRange').addEventListener('input', applyExposure);
+    $('aspectSelect').addEventListener('change', () => { $('cameraStage').style.aspectRatio = $('aspectSelect').value === '3:4' ? '3 / 4' : '9 / 16'; });
     $('newScriptButton').addEventListener('click', () => { const id = `script-${Date.now()}`; scripts.unshift({ id, title: '未命名稿件', status: '待拍', body: '在这里输入你的口播稿件。' }); persist(); selectScript(id); toast('已新建稿件'); });
     $('saveScriptButton').addEventListener('click', () => { const script = activeScript(); script.title = $('scriptTitle').value.trim() || '未命名稿件'; script.body = $('scriptBody').value.trim() || '在这里输入你的口播稿件。'; script.status = '待拍'; persist(); renderScripts(); renderPrompt(); updateWordCount(); toast('稿件已保存'); });
     $('scriptBody').addEventListener('input', updateWordCount);
@@ -290,6 +385,7 @@
     $('teleprompter').addEventListener('keydown', event => { if (event.key === ' ' || event.key === 'Enter') { event.preventDefault(); setPromptPaused(!promptPaused); } });
 
     selectScript(activeId); setPromptPaused(false); $('recordButton').disabled = false;
+    $('cameraStage').style.aspectRatio = '9 / 16';
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
   </script>
 </body>
