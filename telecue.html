@@ -46,7 +46,7 @@
     h1, h2, p { margin: 0; }
     h1 { font-size: clamp(24px, 3vw, 34px); line-height: 1.08; letter-spacing: -.02em; margin-top: 7px; }
     .head-note { color: var(--muted); max-width: 500px; text-align: right; line-height: 1.5; font-size: 13px; }
-    .studio { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(330px, .78fr); gap: 18px; min-height: 610px; }
+    .studio { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(330px, .78fr); gap: 18px;  }
     .camera-card, .scripts-card { border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); overflow: hidden; }
     .camera-card { display: flex; flex-direction: column; min-height: 610px; }
     .camera-stage { position: relative; flex: none; width: min(100%, 440px); max-height: 68svh; aspect-ratio: 9 / 16; margin: 0 auto; background: #0b0d0e; overflow: hidden; }
@@ -82,16 +82,14 @@
     .scripts-head { display: flex; align-items: start; justify-content: space-between; gap: 12px; padding: 19px 18px 15px; border-bottom: 1px solid var(--line); }
     .scripts-head h2 { font-size: 17px; }
     .scripts-meta { color: var(--muted); font-size: 12px; margin-top: 5px; }
-    .script-list { flex: 1; overflow: auto; padding: 9px; }
-    .script-item { display: block; width: 100%; text-align: left; padding: 13px 12px; border: 1px solid transparent; border-radius: 7px; background: transparent; color: var(--text); }
-    .script-item + .script-item { margin-top: 3px; }
-    .script-item:hover { background: #252a2d; }
-    .script-item.active { border-color: rgba(214,244,106,.48); background: #252a24; }
-    .script-item-title { font-size: 14px; font-weight: 680; }
+    .script-toolbar { display: flex; align-items: end; gap: 8px; margin-bottom: 12px; }
+    .script-picker { display: grid; flex: 1; min-width: 0; gap: 5px; }
+    .script-picker select { width: 100%; min-width: 0; min-height: 40px; padding: 7px 10px; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; font: inherit; }
+    .script-toolbar button { min-height: 40px; flex: none; }
+    .script-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+    .delete-script { color: #ff9295; }
     .language-switch { display: inline-flex; gap: 6px; margin: 0 0 10px; }
     .language-switch button[aria-pressed="true"] { color: #121416; background: #d6f46a; border-color: #d6f46a; }
-    .script-item-meta { display: flex; justify-content: space-between; gap: 8px; color: var(--muted); font-size: 11px; margin-top: 7px; }
-    .status-tag { color: var(--accent); }
     .editor { padding: 15px 18px 18px; border-top: 1px solid var(--line); }
     .field-label { display: block; margin-bottom: 7px; color: var(--muted); font-size: 11px; font-weight: 680; letter-spacing: .04em; }
     .text-input, .text-area { width: 100%; border: 1px solid var(--line); border-radius: 7px; outline: none; color: var(--text); background: #111315; padding: 10px 11px; }
@@ -123,7 +121,6 @@
       .workspace { padding: 18px 18px 26px; }
       .studio { grid-template-columns: 1fr; }
       .scripts-card { min-height: auto; }
-      .script-list { max-height: 220px; }
       .head-note { text-align: left; }
       .workspace-head { align-items: start; flex-direction: column; }
     }
@@ -164,6 +161,11 @@
 
       <section class="studio" aria-label="提词录像工作台">
         <section class="camera-card">
+          <div class="script-toolbar" style="padding: 12px 12px 0">
+            <label class="script-picker"><span class="field-label">选择稿件</span><select id="scriptSelect"></select></label>
+            <button class="small-button" id="newScriptButton" type="button">＋ 新建</button>
+            <button class="small-button" id="manageScriptButton" type="button">管理</button>
+          </div>
           <div class="camera-stage" id="cameraStage">
             <video id="cameraVideo" autoplay muted playsinline aria-label="前置摄像头预览"></video>
             <div class="camera-fallback" id="cameraFallback">
@@ -208,9 +210,9 @@
           </div>
         </section>
 
-        <aside class="scripts-card">
-          <div class="scripts-head"><div><h2>我的稿件</h2><div class="scripts-meta" id="scriptSummary">3 份稿件 · 当前未录制</div></div><button class="small-button" id="newScriptButton" type="button">＋ 新建</button></div>
-          <div class="script-list" id="scriptList"></div>
+        <aside class="scripts-card" id="scriptManager">
+          <div class="scripts-head"><div><h2>我的稿件</h2><div class="scripts-meta" id="scriptSummary">3 份稿件 · 当前未录制</div></div></div>
+          
           <div class="editor">
             <div class="language-switch" role="group" aria-label="提词语言">
               <button class="small-button" id="langZh" type="button" aria-pressed="true">中文</button>
@@ -220,7 +222,7 @@
             <input class="text-input" id="scriptTitle" type="text" maxlength="80" autocomplete="off">
             <label class="field-label" for="scriptBody" style="margin-top:12px">正文</label>
             <textarea class="text-area" id="scriptBody" rows="5"></textarea>
-            <div class="editor-row"><span class="word-count" id="wordCount">0 字 · 预计 0:00</span><button class="small-button save" id="saveScriptButton" type="button">保存稿件</button></div>
+            <div class="editor-row"><span class="word-count" id="wordCount">0 字 · 预计 0:00</span><div class="script-actions"><button class="small-button delete-script" id="deleteScriptButton" type="button">删除稿件</button><button class="small-button save" id="saveScriptButton" type="button">保存稿件</button></div></div>
           </div>
         </aside>
       </section>
@@ -237,7 +239,7 @@
     ];
     const $ = (id) => document.getElementById(id);
     let scripts = JSON.parse(localStorage.getItem('telecue-scripts') || 'null') || seedScripts;
-    let activeId = scripts[0].id;
+    let activeId = localStorage.getItem('telecue-active-script') || scripts[0]?.id || '';
     const languageSettings = {
       zh: { field: 'body', label: '中文', unit: '字', min: 180, max: 380, step: 20, defaultSpeed: 260 },
       en: { field: 'bodyEn', label: 'English', unit: '词', min: 80, max: 220, step: 10, defaultSpeed: 130 }
@@ -271,7 +273,7 @@
         ? (text.match(/[\p{L}\p{N}]+(?:[’'-][\p{L}\p{N}]+)*/gu) || []).length
         : (text.match(/[^\s\p{P}]/gu) || []).length;
     }
-    function scriptText(script = activeScript()) { return script[languageSettings[language].field] || ''; }
+    function scriptText(script = activeScript()) { return script?.[languageSettings[language].field] || ''; }
     function updateSpeedLabel() {
       $('speedValue').textContent = `${$('speedRange').value} ${languageSettings[language].unit}/分钟`;
       updateWordCount();
@@ -294,21 +296,35 @@
     function toast(message) { const el = $('toast'); el.textContent = message; el.classList.add('show'); clearTimeout(toast.timer); toast.timer = setTimeout(() => el.classList.remove('show'), 2600); }
 
     function renderScripts() {
-      $('scriptList').innerHTML = scripts.map(script => {
-        const words = countWords(scriptText(script));
-        return `<button class="script-item ${script.id === activeId ? 'active' : ''}" data-id="${script.id}" type="button" ${recording ? 'disabled' : ''}><div class="script-item-title">${escapeHtml(script.title)}</div><div class="script-item-meta"><span>${languageSettings[language].label} · ${words} ${languageSettings[language].unit}</span><span class="status-tag">${script.status}</span></div></button>`;
-      }).join('');
-      document.querySelectorAll('.script-item').forEach(button => button.addEventListener('click', () => { saveEditor(); selectScript(button.dataset.id); }));
+      const picker = $('scriptSelect');
+      picker.replaceChildren(...(scripts.length
+        ? scripts.map(script => new Option(script.title, script.id))
+        : [new Option('暂无稿件', '')]));
+      picker.value = activeId;
+      picker.disabled = recording || !scripts.length;
       $('scriptSummary').textContent = `${scripts.length} 份稿件 · ${recording ? '正在录制' : '当前未录制'}`;
+      for (const id of ['langZh', 'langEn', 'saveScriptButton', 'deleteScriptButton', 'scriptTitle', 'scriptBody']) $(id).disabled = recording || !scripts.length;
+      $('newScriptButton').disabled = recording;
+      $('manageScriptButton').disabled = recording;
     }
-    function escapeHtml(value) { return value.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
-    function selectScript(id) { activeId = id; const script = activeScript(); $('scriptTitle').value = script.title; $('scriptBody').value = scriptText(script); promptOffset = 0; renderPrompt(); renderScripts(); updateWordCount(); }
+    function selectScript(id) {
+      activeId = scripts.find(script => script.id === id)?.id || scripts[0]?.id || '';
+      localStorage.setItem('telecue-active-script', activeId);
+      const script = activeScript();
+      $('scriptTitle').value = script?.title || '';
+      $('scriptBody').value = scriptText(script);
+      promptOffset = 0;
+      renderPrompt();
+      renderScripts();
+      updateWordCount();
+    }
     function updateWordCount() { const words = countWords($('scriptBody').value); $('wordCount').textContent = `${words} ${languageSettings[language].unit} · 预计 ${formatDuration(words / Number($('speedRange').value) * 60)}`; }
     function renderPrompt() { $('scriptScroll').textContent = scriptText(); $('scriptScroll').style.transform = `translateY(${promptOffset}px)`; }
     function persist() { localStorage.setItem('telecue-scripts', JSON.stringify(scripts)); }
 
     function saveEditor() {
       const script = activeScript();
+      if (!script) return;
       const title = $('scriptTitle').value.trim() || '未命名稿件';
       const body = $('scriptBody').value.trim();
       if (script.title === title && scriptText(script) === body) return;
@@ -428,7 +444,7 @@
     function stopRecording() { if (recorder && recorder.state !== 'inactive') recorder.stop(); recording = false; cancelAnimationFrame(canvasFrame); recordingCanvas = null; setRecordingUi(); stopClock(); stopPrompt(); if (!recorder) toast('演示已结束，开启相机后即可保存视频'); }
     function saveRecording() { const mimeType = recorder.mimeType || recordedChunks[0]?.type || 'video/webm'; const blob = new Blob(recordedChunks, { type: mimeType }); const extension = mimeType.includes('mp4') ? 'mp4' : 'webm'; const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = `telecue-${new Date().toISOString().slice(0,10)}.${extension}`; link.click(); setTimeout(() => URL.revokeObjectURL(link.href), 1000); toast(`视频已导出（${extension.toUpperCase()}）`); }
     function setRecordingUi() { document.body.classList.toggle('recording', recording); $('recordLabel').textContent = recording ? '停止录制' : '开始录制'; $('recordCopy').textContent = recording ? '录像进行中，轻点提词区域可恢复滚动。' : '录制时提词仍在预览层，视频不会包含文字。'; $('liveText').textContent = recording ? 'REC' : 'PREVIEW'; $('aspectSelect').disabled = recording;
-      for (const id of ['langZh', 'langEn', 'newScriptButton', 'saveScriptButton', 'scriptTitle', 'scriptBody']) $(id).disabled = recording; $('exposureRange').disabled = recording || !exposureCapability; renderScripts(); }
+      $('exposureRange').disabled = recording || !exposureCapability; renderScripts(); }
     function startClock() { elapsed = 0; updateTimer(); clearInterval(timerInterval); timerInterval = setInterval(() => { elapsed += 1; updateTimer(); }, 1000); }
     function stopClock() { clearInterval(timerInterval); timerInterval = null; }
     function startPrompt() {
@@ -475,7 +491,34 @@
     updateImageAdjustments();
     $('aspectSelect').addEventListener('wheel', event => { if (document.activeElement === event.currentTarget) event.preventDefault(); }, { passive: false });
     $('aspectSelect').addEventListener('change', () => { $('cameraStage').style.aspectRatio = $('aspectSelect').value === '3:4' ? '3 / 4' : '9 / 16'; });
-    $('newScriptButton').addEventListener('click', () => { saveEditor(); const id = `script-${Date.now()}`; scripts.unshift({ id, title: '未命名稿件', status: '待拍', body: '', bodyEn: '' }); persist(); selectScript(id); toast('已新建稿件'); });
+    $('scriptSelect').addEventListener('change', event => {
+      saveEditor();
+      selectScript(event.target.value);
+    });
+    $('scriptSelect').addEventListener('wheel', event => {
+      if (document.activeElement === event.currentTarget) event.preventDefault();
+    }, { passive: false });
+    $('manageScriptButton').addEventListener('click', () => {
+      $('scriptManager').scrollIntoView({ block: 'start' });
+    });
+    $('newScriptButton').addEventListener('click', () => {
+      saveEditor();
+      const id = `script-${Date.now()}`;
+      scripts.unshift({ id, title: '未命名稿件', status: '待拍', body: '', bodyEn: '' });
+      persist();
+      selectScript(id);
+      $('scriptTitle').focus({ preventScroll: true });
+      $('scriptTitle').select();
+      $('scriptManager').scrollIntoView({ block: 'start' });
+    });
+    $('deleteScriptButton').addEventListener('click', () => {
+      const index = scripts.findIndex(script => script.id === activeId);
+      if (index < 0 || !confirm(`删除「${scripts[index].title}」及其中英文正文？`)) return;
+      scripts.splice(index, 1);
+      persist();
+      selectScript(scripts[index]?.id);
+      toast('稿件已删除');
+    });
     $('saveScriptButton').addEventListener('click', () => { saveEditor(); renderScripts(); renderPrompt(); updateWordCount(); toast('稿件已保存'); });
     $('scriptBody').addEventListener('input', updateWordCount);
     $('helpButton').addEventListener('click', () => $('helpModal').hidden = false);
