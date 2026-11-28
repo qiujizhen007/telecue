@@ -1,4 +1,4 @@
-const CACHE_NAME = 'telecue-v7';
+const CACHE_NAME = 'telecue-v8';
 const APP_SHELL = ['./telecue.html', './manifest.json', './icon.svg'];
 
 self.addEventListener('install', event => {
