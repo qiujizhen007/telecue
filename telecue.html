@@ -72,9 +72,9 @@
     }
     .script-scroll { width: 100%; flex: 0 0 100%; align-self: flex-start; margin-top: 26px; overflow-wrap: anywhere; text-align: center; font-size: clamp(18px, 2.2vw, 28px); line-height: 1.45; font-weight: 650; text-shadow: 0 2px 12px #000; white-space: pre-wrap; }
     .teleprompter.paused { border-color: var(--accent); background: rgba(12, 14, 15, .84); }
-    .prompt-state { position: absolute; left: 14px; top: 12px; display: inline-flex; gap: 6px; align-items: center; padding: 5px 8px; border: 1px solid rgba(255,255,255,.18); border-radius: 5px; background: rgba(0,0,0,.35); color: #e4e9e6; font-size: 11px; }
+    .prompt-state { display: inline-flex; gap: 6px; align-items: center; padding: 5px 8px; border: 1px solid rgba(255,255,255,.18); border-radius: 5px; background: rgba(0,0,0,.35); color: #e4e9e6; font-size: 11px; }
     .prompt-state strong { color: var(--accent); font-weight: 700; }
-    .stage-top { position: absolute; top: 14px; left: 16px; right: 16px; display: flex; align-items: center; justify-content: space-between; pointer-events: none; }
+    .stage-top { position: absolute; top: 14px; left: 16px; right: 16px; display: flex; align-items: center; justify-content: space-between; gap: 5px; pointer-events: none; z-index: 1; }
     .live-label { display: inline-flex; gap: 7px; align-items: center; padding: 6px 9px; background: rgba(0,0,0,.42); border-radius: 5px; color: white; font-size: 11px; font-weight: 700; letter-spacing: .08em; }
     .live-label i { width: 7px; height: 7px; display: block; border-radius: 50%; background: var(--danger); }
     .timer { padding: 6px 9px; background: rgba(0,0,0,.42); border-radius: 5px; font-variant-numeric: tabular-nums; font-size: 12px; }
@@ -224,10 +224,10 @@
           </div>
           <div class="camera-controls">
             <button class="primary-button record-button" id="recordButton" type="button"><span class="record-dot"></span><span id="recordLabel">开始录制</span></button>
+            <button class="control-button" id="focusModeButton" type="button" aria-pressed="false">全屏提词</button>
             <span class="control-copy" id="recordCopy">录制时提词仍在预览层，视频不会包含文字。</span>
             <button class="control-button" id="resetPromptButton" type="button">回到开头</button>
             <button class="control-button" id="flipCameraButton" type="button" title="切换前后摄像头">切换镜头</button>
-            <button class="control-button" id="focusModeButton" type="button" aria-pressed="false">全屏提词</button>
             <button class="control-button" id="landscapeLockButton" type="button" aria-pressed="false">锁定横屏</button>
             <button class="control-button" id="pausePromptButton" type="button" aria-pressed="false" hidden>暂停提词</button>
           </div>
@@ -236,9 +236,8 @@
             <div class="camera-fallback" id="cameraFallback">
               <div class="fallback-inner"><div class="fallback-icon">◉</div><div class="fallback-title">相机预览尚未开启</div><div class="fallback-copy" id="fallbackCopy">点击“开启相机”允许浏览器使用摄像头和麦克风。若浏览器不支持，将继续以演示模式使用提词器。</div><button class="primary-button" id="enableCameraButton" type="button" style="margin-top:16px">开启相机</button></div>
             </div>
-            <div class="stage-top"><span class="live-label"><i></i><span id="liveText">PREVIEW</span></span><span class="timer" id="timer">00:00</span></div>
+            <div class="stage-top"><span class="live-label"><i></i><span id="liveText">PREVIEW</span></span><span class="prompt-state"><strong id="promptState">自动</strong><span id="promptHint">轻点暂停</span></span><span class="timer" id="timer">00:00</span></div>
             <div class="teleprompter" id="teleprompter" role="slider" aria-label="提词区域，按住暂停，拖动调整位置" tabindex="0">
-              <span class="prompt-state"><strong id="promptState">自动</strong><span id="promptHint">轻点暂停</span></span>
               <div class="script-scroll" id="scriptScroll"></div>
             </div>
           </div>
@@ -284,7 +283,7 @@
     </main>
   </div>
   <div class="toast" id="toast" role="status"></div>
-  <div class="modal-backdrop" id="helpModal" hidden><div class="modal" role="dialog" aria-modal="true" aria-labelledby="helpTitle"><h2 id="helpTitle">三步开始</h2><p>1. 开启相机并允许摄像头、麦克风权限。<br>2. 选择或编辑稿件，拖动速度滑块。<br>3. 轻点提词区暂停或继续，按住拖动可定位。<br>4. 全屏或录制时，蓝牙键盘及翻页器可用空格、回车、上一页、下一页或左右方向键暂停和继续。</p><div class="modal-actions"><button class="primary-button" id="closeHelpButton" type="button">知道了</button></div></div></div>
+  <div class="modal-backdrop" id="helpModal" hidden><div class="modal" role="dialog" aria-modal="true" aria-labelledby="helpTitle"><h2 id="helpTitle">三步开始</h2><p>1. 页面自动尝试开启相机和麦克风，弹出权限提示时请点“允许”。<br>2. 选择或编辑稿件，拖动速度滑块。iPhone 采用相机直录，导出尺寸以设备实际提供为准，亮度和对比度只应用到预览。<br>3. 轻点提词区暂停或继续，按住拖动可定位。<br>4. 全屏或录制时，蓝牙键盘及翻页器可用空格、回车、上一页、下一页或左右方向键暂停和继续。</p><div class="modal-actions"><button class="primary-button" id="closeHelpButton" type="button">知道了</button></div></div></div>
 
   <script>
     const seedScripts = [
@@ -305,7 +304,11 @@
     const fullHdCamera = { width: { ideal: 1920 }, height: { ideal: 1080 } };
     let aspect = localStorage.getItem('telecue-aspect');
     if (!Object.hasOwn(videoSizes, aspect)) aspect = '9:16';
+    const directCameraRecording = /iPhone|iPad|iPod/i.test(navigator.userAgent || '')
+      || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
     let stream = null;
+    let cameraRecoveryTimer;
+    let cameraStarting = false;
     let recorder = null;
     let recordedChunks = [];
     let recording = false;
@@ -404,19 +407,60 @@
 
     function isLandscapeAspect() { return videoSizes[aspect][0] > videoSizes[aspect][1]; }
 
+    function cameraQuality() {
+      if (aspect === '16:9-1080') return fullHdCamera;
+      if (!directCameraRecording) return {};
+      const [width, height] = videoSizes[aspect];
+      return { width: { ideal: width }, height: { ideal: height } };
+    }
+
+    function recoverCamera() {
+      clearTimeout(cameraRecoveryTimer);
+      if (document.visibilityState !== 'visible' || recording || cameraStarting) return;
+      const preview = $('cameraVideo');
+      const track = stream?.getVideoTracks()[0];
+      if (!track || track.readyState === 'ended') {
+        enableCamera();
+        return;
+      }
+      if (preview.srcObject !== stream) preview.srcObject = stream;
+      const previousTime = preview.currentTime;
+      preview.play().catch(() => {});
+      cameraRecoveryTimer = setTimeout(() => {
+        if (document.visibilityState !== 'visible' || recording || cameraStarting || stream?.getVideoTracks()[0] !== track) return;
+        if (track.muted || preview.readyState < 2 || preview.currentTime === previousTime) enableCamera();
+      }, 1400);
+    }
+
     async function enableCamera() {
+      if (cameraStarting || recording) return;
       if (!navigator.mediaDevices?.getUserMedia) { useDemoMode('当前环境不支持相机权限，请使用 Safari 或 Chrome 的安全页面打开。'); return; }
+      cameraStarting = true;
+      for (const id of ['enableCameraButton', 'flipCameraButton', 'recordButton']) $(id).disabled = true;
+      $('fallbackCopy').textContent = '正在开启相机和麦克风。出现权限提示时，请点“允许”。';
+      $('deviceStatus').textContent = '正在开启相机';
       try {
-        if (stream) stream.getTracks().forEach(track => track.stop());
-        const video = { facingMode, ...(aspect === '16:9-1080' ? fullHdCamera : {}) };
+        stream?.getTracks().forEach(track => track.stop());
+        stream = null;
+        $('cameraVideo').srcObject = null;
+        const video = { facingMode, ...cameraQuality() };
         stream = await navigator.mediaDevices.getUserMedia({ video, audio: true });
-        $('cameraVideo').srcObject = stream; $('cameraFallback').hidden = true; $('deviceStatus').textContent = '相机已连接'; $('liveText').textContent = 'PREVIEW';
+        $('cameraVideo').srcObject = stream;
+        $('cameraVideo').play().catch(() => {});
+        $('cameraFallback').hidden = true; $('deviceStatus').textContent = '相机已连接'; $('liveText').textContent = 'PREVIEW';
         updateExposureControl(); updateCameraHelp();
         $('recordButton').disabled = false; toast('相机和麦克风已准备好');
-      } catch (error) { useDemoMode(error.name === 'NotAllowedError' ? '权限被拒绝。可在浏览器地址栏的相机设置中重新允许。' : '相机暂时不可用，将以演示模式运行提词器。'); }
+      } catch (error) {
+        useDemoMode(error.name === 'NotAllowedError'
+          ? '相机或麦克风尚未获准。请检查 Safari 网站权限，再点“开启相机”。'
+          : '相机暂时不可用。可以点“开启相机”重试，或先使用提词演示。');
+      } finally {
+        cameraStarting = false;
+        for (const id of ['enableCameraButton', 'flipCameraButton', 'recordButton']) $(id).disabled = false;
+      }
     }
     function useDemoMode(message) { $('cameraFallback').hidden = false; $('fallbackCopy').textContent = message; $('deviceStatus').textContent = '演示模式'; $('recordButton').disabled = false; toast('已进入演示模式'); }
-    async function toggleCamera() { facingMode = facingMode === 'user' ? 'environment' : 'user'; await enableCamera(); }
+    async function toggleCamera() { if (cameraStarting || recording) return; facingMode = facingMode === 'user' ? 'environment' : 'user'; await enableCamera(); }
 
     function updateExposureControl() {
       const track = stream?.getVideoTracks()[0];
@@ -436,6 +480,10 @@
       $('exposureValue').textContent = `${Number(input.value).toFixed(1)} EV`;
     }
     function updateCameraHelp() {
+      if (directCameraRecording) {
+        $('cameraSettingsHelp').textContent = '相机直录：导出尺寸取决于设备，亮度和对比度只影响预览。';
+        return;
+      }
       $('cameraSettingsHelp').textContent = exposureCapability
         ? '曝光补偿仅在摄像头支持时可调；亮度和对比度会应用到导出视频。'
         : '当前浏览器/摄像头不提供曝光补偿控制；可用亮度和对比度改善画面。';
@@ -495,7 +543,7 @@
       if (!stream) { toast('请先开启相机；当前将只运行提词演示'); recording = true; setRecordingUi(); startPrompt(); startClock(); return; }
       recordedChunks = [];
       recording = false;
-      const recordingStream = makeRecordingStream();
+      const recordingStream = directCameraRecording ? stream : makeRecordingStream();
       const preferredTypes = ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm'];
       const supportedType = preferredTypes.find(type => MediaRecorder.isTypeSupported?.(type));
       const recorderOptions = supportedType ? { mimeType: supportedType } : {};
@@ -544,7 +592,7 @@
       $('focusModeButton').textContent = focusMode ? '退出全屏' : '全屏提词';
       $('landscapeLockButton').setAttribute('aria-pressed', String(landscapeLocked));
       $('landscapeLockButton').textContent = landscapeLocked ? '解除横屏锁定' : '锁定横屏';
-      $('landscapeLockButton').disabled = !isLandscapeAspect();
+      $('landscapeLockButton').disabled = false;
       $('pausePromptButton').hidden = !focusMode;
     }
     function toggleFocusMode() {
@@ -557,7 +605,15 @@
     }
     $('focusModeButton').addEventListener('click', toggleFocusMode);
     $('landscapeLockButton').addEventListener('click', () => {
-      if (!isLandscapeAspect()) return;
+      if (!landscapeLocked && !isLandscapeAspect()) {
+        if (recording) {
+          toast('当前录制是竖屏。停止后可切换为横屏并锁定。');
+          return;
+        }
+        const picker = $('aspectSelect');
+        picker.value = '16:9-1080';
+        picker.dispatchEvent(new Event('change'));
+      }
       landscapeLocked = !landscapeLocked;
       if (landscapeLocked) focusMode = true;
       renderFocusMode();
@@ -602,8 +658,8 @@
       aspect = event.target.value;
       localStorage.setItem('telecue-aspect', aspect);
       renderAspect();
-      if (aspect === '16:9-1080') {
-        stream?.getVideoTracks()[0]?.applyConstraints?.(fullHdCamera).catch(() => {});
+      if (directCameraRecording || aspect === '16:9-1080') {
+        stream?.getVideoTracks()[0]?.applyConstraints?.(cameraQuality()).catch(() => {});
       }
     });
     function setScriptOptionsOpen(open) {
@@ -724,6 +780,9 @@
 
     selectScript(activeId); renderLanguage(); setPromptPaused(false); $('recordButton').disabled = false;
     renderAspect();
+    if (document.visibilityState === 'visible') enableCamera();
+    document.addEventListener('visibilitychange', recoverCamera);
+    window.addEventListener('pageshow', event => { if (event.persisted) recoverCamera(); });
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
   </script>
 </body>
