@@ -198,7 +198,7 @@
           </div>
           <div class="aspect-bar">
             <label class="field-label" for="aspectSelect">拍摄画幅</label>
-            <select id="aspectSelect"><option value="9:16">9:16 竖屏</option><option value="3:4">3:4 竖屏</option><option value="16:9">16:9 横屏</option></select>
+            <select id="aspectSelect"><option value="9:16">9:16 竖屏</option><option value="3:4">3:4 竖屏</option><option value="16:9">16:9 横屏 720p</option><option value="16:9-1080">16:9 横屏 1080p</option></select>
             <p class="landscape-hint" id="landscapeHint" hidden>横拿手机拍摄</p>
           </div>
           <div class="camera-stage" id="cameraStage">
@@ -278,7 +278,8 @@
     };
     let language = localStorage.getItem('telecue-language') === 'en' ? 'en' : 'zh';
     const speeds = JSON.parse(localStorage.getItem('telecue-speeds') || '{}') || {};
-    const videoSizes = { '9:16': [720, 1280], '3:4': [960, 1280], '16:9': [1280, 720] };
+    const videoSizes = { '9:16': [720, 1280], '3:4': [960, 1280], '16:9': [1280, 720], '16:9-1080': [1920, 1080] };
+    const fullHdCamera = { width: { ideal: 1920 }, height: { ideal: 1080 } };
     let aspect = localStorage.getItem('telecue-aspect');
     if (!Object.hasOwn(videoSizes, aspect)) aspect = '9:16';
     let stream = null;
@@ -374,11 +375,14 @@
       renderLanguage();
     }
 
+    function isLandscapeAspect() { return videoSizes[aspect][0] > videoSizes[aspect][1]; }
+
     async function enableCamera() {
       if (!navigator.mediaDevices?.getUserMedia) { useDemoMode('当前环境不支持相机权限，请使用 Safari 或 Chrome 的安全页面打开。'); return; }
       try {
         if (stream) stream.getTracks().forEach(track => track.stop());
-        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode }, audio: true });
+        const video = { facingMode, ...(aspect === '16:9-1080' ? fullHdCamera : {}) };
+        stream = await navigator.mediaDevices.getUserMedia({ video, audio: true });
         $('cameraVideo').srcObject = stream; $('cameraFallback').hidden = true; $('deviceStatus').textContent = '相机已连接'; $('liveText').textContent = 'PREVIEW';
         updateExposureControl(); updateCameraHelp();
         $('recordButton').disabled = false; toast('相机和麦克风已准备好');
@@ -467,7 +471,9 @@
       const recordingStream = makeRecordingStream();
       const preferredTypes = ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm'];
       const supportedType = preferredTypes.find(type => MediaRecorder.isTypeSupported?.(type));
-      try { recorder = supportedType ? new MediaRecorder(recordingStream, { mimeType: supportedType }) : new MediaRecorder(recordingStream); }
+      const recorderOptions = supportedType ? { mimeType: supportedType } : {};
+      if (aspect === '16:9-1080') recorderOptions.videoBitsPerSecond = 8_000_000;
+      try { recorder = new MediaRecorder(recordingStream, recorderOptions); }
       catch { recorder = new MediaRecorder(recordingStream); }
       recorder.ondataavailable = event => { if (event.data.size) recordedChunks.push(event.data); };
       recorder.onstop = saveRecording;
@@ -526,13 +532,17 @@
       const [width, height] = videoSizes[aspect];
       $('aspectSelect').value = aspect;
       $('cameraStage').style.aspectRatio = width + ' / ' + height;
-      $('cameraStage').classList.toggle('landscape', aspect === '16:9');
-      $('landscapeHint').hidden = aspect !== '16:9';
+      const landscape = isLandscapeAspect();
+      $('cameraStage').classList.toggle('landscape', landscape);
+      $('landscapeHint').hidden = !landscape;
     }
     $('aspectSelect').addEventListener('change', event => {
       aspect = event.target.value;
       localStorage.setItem('telecue-aspect', aspect);
       renderAspect();
+      if (aspect === '16:9-1080') {
+        stream?.getVideoTracks()[0]?.applyConstraints?.(fullHdCamera).catch(() => {});
+      }
     });
     function setScriptOptionsOpen(open) {
       $('scriptOptions').hidden = !open;
