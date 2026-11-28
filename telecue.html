@@ -84,7 +84,23 @@
     .scripts-meta { color: var(--muted); font-size: 12px; margin-top: 5px; }
     .script-toolbar { display: flex; align-items: end; gap: 8px; margin-bottom: 12px; }
     .script-picker { display: grid; flex: 1; min-width: 0; gap: 5px; }
-    .script-picker select { width: 100%; min-width: 0; min-height: 40px; padding: 7px 10px; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; font: inherit; }
+    .script-picker { position: relative; }
+    .script-picker > button { text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-right: 24px; }
+    .script-picker > button::after { content: "▾"; position: absolute; right: 9px; bottom: 11px; }
+    .script-picker > button { width: 100%; min-width: 0; min-height: 40px; padding: 7px 24px 7px 10px; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; font: inherit; }
+    .script-options { position: absolute; z-index: 8; top: calc(100% + 4px); left: 0; width: min(320px, calc(100vw - 55px)); max-height: 245px; overflow: auto; border: 1px solid var(--line); border-radius: 9px; background: var(--panel); box-shadow: 0 8px 24px #0009; }
+    .script-option { position: relative; overflow: hidden; touch-action: pan-y; border-bottom: 1px solid var(--line); }
+    .script-option:last-child { border-bottom: 0; }
+    .script-option-name, .script-option-delete { border: 0; font: inherit; cursor: pointer; }
+    .script-option-name { position: relative; width: 100%; min-height: 44px; padding: 8px 12px; text-align: left; overflow-wrap: anywhere; color: var(--text); background: var(--panel); transition: transform 140ms ease; }
+    .script-option-name[aria-current="true"] { color: var(--accent); }
+    .script-option-delete { position: absolute; inset: 0 0 0 auto; width: 68px; background: #a72236; color: white; visibility: hidden; }
+    .script-option.reveal .script-option-name, .script-option:has(.script-option-delete:focus-visible) .script-option-name { transform: translateX(-68px); }
+    .script-option.reveal .script-option-delete, .script-option:focus-within .script-option-delete { visibility: visible; }
+    @media (hover: hover) {
+      .script-option:hover .script-option-name { transform: translateX(-68px); }
+      .script-option:hover .script-option-delete { visibility: visible; }
+    }
     .script-toolbar button { min-height: 40px; flex: none; }
     .script-actions { display: flex; flex-wrap: wrap; gap: 6px; }
     .delete-script { color: #ff9295; }
@@ -162,7 +178,11 @@
       <section class="studio" aria-label="提词录像工作台">
         <section class="camera-card">
           <div class="script-toolbar" style="padding: 12px 12px 0">
-            <label class="script-picker"><span class="field-label">选择稿件</span><select id="scriptSelect"></select></label>
+            <div class="script-picker" id="scriptPicker">
+              <span class="field-label" id="scriptPickerLabel">选择稿件</span>
+              <button id="scriptSelect" type="button" aria-labelledby="scriptPickerLabel scriptSelect" aria-expanded="false" aria-controls="scriptOptions"></button>
+              <div class="script-options" id="scriptOptions" hidden></div>
+            </div>
             <button class="small-button" id="newScriptButton" type="button">＋ 新建</button>
             <button class="small-button" id="manageScriptButton" type="button">管理</button>
           </div>
@@ -296,12 +316,9 @@
     function toast(message) { const el = $('toast'); el.textContent = message; el.classList.add('show'); clearTimeout(toast.timer); toast.timer = setTimeout(() => el.classList.remove('show'), 2600); }
 
     function renderScripts() {
-      const picker = $('scriptSelect');
-      picker.replaceChildren(...(scripts.length
-        ? scripts.map(script => new Option(script.title, script.id))
-        : [new Option('暂无稿件', '')]));
-      picker.value = activeId;
-      picker.disabled = recording || !scripts.length;
+      $('scriptSelect').textContent = activeScript()?.title || '暂无稿件';
+      $('scriptSelect').disabled = recording || !scripts.length;
+      setScriptOptionsOpen(false);
       $('scriptSummary').textContent = `${scripts.length} 份稿件 · ${recording ? '正在录制' : '当前未录制'}`;
       for (const id of ['langZh', 'langEn', 'saveScriptButton', 'deleteScriptButton', 'scriptTitle', 'scriptBody']) $(id).disabled = recording || !scripts.length;
       $('newScriptButton').disabled = recording;
@@ -491,13 +508,68 @@
     updateImageAdjustments();
     $('aspectSelect').addEventListener('wheel', event => { if (document.activeElement === event.currentTarget) event.preventDefault(); }, { passive: false });
     $('aspectSelect').addEventListener('change', () => { $('cameraStage').style.aspectRatio = $('aspectSelect').value === '3:4' ? '3 / 4' : '9 / 16'; });
-    $('scriptSelect').addEventListener('change', event => {
-      saveEditor();
-      selectScript(event.target.value);
+    function setScriptOptionsOpen(open) {
+      $('scriptOptions').hidden = !open;
+      $('scriptSelect').setAttribute('aria-expanded', String(open));
+    }
+    function fillScriptOptions() {
+      $('scriptOptions').replaceChildren(...scripts.map(script => {
+        const row = document.createElement('div');
+        row.className = 'script-option';
+        const item = document.createElement('button');
+        item.className = 'script-option-name';
+        item.type = 'button';
+        item.textContent = script.title;
+        item.setAttribute('aria-current', String(script.id === activeId));
+        const remove = document.createElement('button');
+        remove.className = 'script-option-delete';
+        remove.type = 'button';
+        remove.textContent = '删除';
+        remove.setAttribute('aria-label', '删除稿件 ' + script.title);
+        let start = null;
+        let swiped = false;
+        row.addEventListener('pointerdown', event => {
+          swiped = false;
+          if (event.pointerType === 'touch' && event.target === item) {
+            start = { x: event.clientX, y: event.clientY };
+          }
+        });
+        row.addEventListener('pointercancel', () => { start = null; });
+        row.addEventListener('pointerup', event => {
+          if (!start) return;
+          const x = event.clientX - start.x;
+          const y = event.clientY - start.y;
+          start = null;
+          if (Math.abs(x) < 30 || Math.abs(x) <= Math.abs(y)) return;
+          swiped = true;
+          $('scriptOptions').querySelector('.reveal')?.classList.remove('reveal');
+          if (x < 0) row.classList.add('reveal');
+        });
+        item.addEventListener('click', () => {
+          if (swiped) return;
+          saveEditor();
+          selectScript(script.id);
+          $('scriptSelect').focus();
+        });
+        remove.addEventListener('click', () => deleteScript(script.id));
+        row.append(item, remove);
+        return row;
+      }));
+    }
+    $('scriptSelect').addEventListener('click', () => {
+      const open = $('scriptOptions').hidden;
+      if (open) fillScriptOptions();
+      setScriptOptionsOpen(open);
     });
-    $('scriptSelect').addEventListener('wheel', event => {
-      if (document.activeElement === event.currentTarget) event.preventDefault();
-    }, { passive: false });
+    document.addEventListener('click', event => {
+      if (!$('scriptPicker').contains(event.target)) setScriptOptionsOpen(false);
+    });
+    $('scriptPicker').addEventListener('keydown', event => {
+      if (event.key === 'Escape') {
+        setScriptOptionsOpen(false);
+        $('scriptSelect').focus();
+      }
+    });
     $('manageScriptButton').addEventListener('click', () => {
       $('scriptManager').scrollIntoView({ block: 'start' });
     });
@@ -511,14 +583,17 @@
       $('scriptTitle').select();
       $('scriptManager').scrollIntoView({ block: 'start' });
     });
-    $('deleteScriptButton').addEventListener('click', () => {
-      const index = scripts.findIndex(script => script.id === activeId);
+    function deleteScript(id) {
+      if (recording) return;
+      const index = scripts.findIndex(script => script.id === id);
       if (index < 0 || !confirm(`删除「${scripts[index].title}」及其中英文正文？`)) return;
+      if (id !== activeId) saveEditor();
       scripts.splice(index, 1);
       persist();
-      selectScript(scripts[index]?.id);
+      selectScript(id === activeId ? scripts[index]?.id : activeId);
       toast('稿件已删除');
-    });
+    }
+    $('deleteScriptButton').addEventListener('click', () => deleteScript(activeId));
     $('saveScriptButton').addEventListener('click', () => { saveEditor(); renderScripts(); renderPrompt(); updateWordCount(); toast('稿件已保存'); });
     $('scriptBody').addEventListener('input', updateWordCount);
     $('helpButton').addEventListener('click', () => $('helpModal').hidden = false);
