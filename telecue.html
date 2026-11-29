@@ -81,6 +81,8 @@
     .camera-controls { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; border-block: 1px solid var(--line); background: var(--panel); }
     .primary-button { border: 0; border-radius: 7px; min-height: 42px; padding: 0 18px; background: var(--accent); color: var(--accent-ink); font-weight: 780; }
     .primary-button:hover { filter: brightness(1.07); }
+    .capture-actions { display: inline-flex; flex: none; align-items: center; gap: 8px; }
+    .capture-actions button { white-space: nowrap; }
     .record-button { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 9px; min-height: 44px; min-width: 106px; white-space: nowrap; }
     .record-dot { width: 12px; height: 12px; border-radius: 50%; background: var(--danger); }
     .recording .record-dot { border-radius: 3px; }
@@ -223,7 +225,10 @@
             <p class="landscape-hint" id="landscapeHint" hidden>横拿手机拍摄</p>
           </div>
           <div class="camera-controls">
-            <button class="primary-button record-button" id="recordButton" type="button"><span class="record-dot"></span><span id="recordLabel">开始录制</span></button>
+            <div class="capture-actions">
+              <button class="primary-button record-button" id="recordButton" type="button"><span class="record-dot"></span><span id="recordLabel">开始录制</span></button>
+              <button class="control-button" id="enableCameraButton" type="button">开启相机</button>
+            </div>
             <button class="control-button" id="focusModeButton" type="button" aria-pressed="false">全屏提词</button>
             <span class="control-copy" id="recordCopy">录制时提词仍在预览层，视频不会包含文字。</span>
             <button class="control-button" id="resetPromptButton" type="button">回到开头</button>
@@ -234,7 +239,7 @@
           <div class="camera-stage" id="cameraStage">
             <video id="cameraVideo" autoplay muted playsinline aria-label="前置摄像头预览"></video>
             <div class="camera-fallback" id="cameraFallback">
-              <div class="fallback-inner"><div class="fallback-icon">◉</div><div class="fallback-title">相机预览尚未开启</div><div class="fallback-copy" id="fallbackCopy">点击“开启相机”允许浏览器使用摄像头和麦克风。若浏览器不支持，将继续以演示模式使用提词器。</div><button class="primary-button" id="enableCameraButton" type="button" style="margin-top:16px">开启相机</button></div>
+              <div class="fallback-inner"><div class="fallback-icon">◉</div><div class="fallback-title">相机预览尚未开启</div><div class="fallback-copy" id="fallbackCopy">点“开启相机”预览，或直接点“开始录制”。如果浏览器询问，请允许使用相机和麦克风。</div></div>
             </div>
             <div class="stage-top"><span class="live-label"><i></i><span id="liveText">PREVIEW</span></span><span class="prompt-state"><strong id="promptState">自动</strong><span id="promptHint">轻点暂停</span></span><span class="timer" id="timer">00:00</span></div>
             <div class="teleprompter" id="teleprompter" role="slider" aria-label="提词区域，按住暂停，拖动调整位置" tabindex="0">
@@ -283,7 +288,7 @@
     </main>
   </div>
   <div class="toast" id="toast" role="status"></div>
-  <div class="modal-backdrop" id="helpModal" hidden><div class="modal" role="dialog" aria-modal="true" aria-labelledby="helpTitle"><h2 id="helpTitle">三步开始</h2><p>1. 页面自动尝试开启相机和麦克风，弹出权限提示时请点“允许”。<br>2. 选择或编辑稿件，拖动速度滑块。iPhone 采用相机直录，导出尺寸以设备实际提供为准，亮度和对比度只应用到预览。<br>3. 轻点提词区暂停或继续，按住拖动可定位。<br>4. 全屏或录制时，蓝牙键盘及翻页器可用空格、回车、上一页、下一页或左右方向键暂停和继续。</p><div class="modal-actions"><button class="primary-button" id="closeHelpButton" type="button">知道了</button></div></div></div>
+  <div class="modal-backdrop" id="helpModal" hidden><div class="modal" role="dialog" aria-modal="true" aria-labelledby="helpTitle"><h2 id="helpTitle">三步开始</h2><p>1. 可直接点“开始录制”。如果相机尚未开启，权限获准后会接着录制。<br>2. 选择或编辑稿件，拖动速度滑块。iPhone 采用相机直录，导出尺寸以设备实际提供为准，亮度和对比度只应用到预览。<br>3. 轻点提词区暂停或继续，按住拖动可定位。<br>4. 全屏或录制时，蓝牙键盘及翻页器可用空格、回车、上一页、下一页或左右方向键暂停和继续。</p><div class="modal-actions"><button class="primary-button" id="closeHelpButton" type="button">知道了</button></div></div></div>
 
   <script>
     const seedScripts = [
@@ -326,7 +331,7 @@
     let pointerDownAt = 0;
     let pointerMoved = false;
     let suppressPromptClick = false;
-    let facingMode = 'user';
+    let facingMode = localStorage.getItem('telecue-facing-mode') === 'environment' ? 'environment' : 'user';
     let exposureCapability = null;
     let brightness = 0;
     let contrast = 100;
@@ -432,7 +437,7 @@
       }, 1400);
     }
 
-    async function enableCamera() {
+    async function enableCamera(requestedFacing = facingMode) {
       if (cameraStarting || recording) return;
       if (!navigator.mediaDevices?.getUserMedia) { useDemoMode('当前环境不支持相机权限，请使用 Safari 或 Chrome 的安全页面打开。'); return; }
       cameraStarting = true;
@@ -443,9 +448,13 @@
         stream?.getTracks().forEach(track => track.stop());
         stream = null;
         $('cameraVideo').srcObject = null;
-        const video = { facingMode, ...cameraQuality() };
+        const video = { facingMode: requestedFacing, ...cameraQuality() };
         stream = await navigator.mediaDevices.getUserMedia({ video, audio: true });
+        const actualFacing = stream.getVideoTracks()[0]?.getSettings?.().facingMode;
+        facingMode = actualFacing === 'user' || actualFacing === 'environment' ? actualFacing : requestedFacing;
+        localStorage.setItem('telecue-facing-mode', facingMode);
         $('cameraVideo').srcObject = stream;
+        $('cameraVideo').style.transform = facingMode === 'user' ? 'scaleX(-1)' : 'none';
         $('cameraVideo').play().catch(() => {});
         $('cameraFallback').hidden = true; $('deviceStatus').textContent = '相机已连接'; $('liveText').textContent = 'PREVIEW';
         updateExposureControl(); updateCameraHelp();
@@ -456,11 +465,13 @@
           : '相机暂时不可用。可以点“开启相机”重试，或先使用提词演示。');
       } finally {
         cameraStarting = false;
-        for (const id of ['enableCameraButton', 'flipCameraButton', 'recordButton']) $(id).disabled = false;
+        for (const id of ['flipCameraButton', 'recordButton']) $(id).disabled = false;
+        $('enableCameraButton').disabled = Boolean(stream);
+        $('enableCameraButton').textContent = stream ? '相机已开启' : '开启相机';
       }
     }
     function useDemoMode(message) { $('cameraFallback').hidden = false; $('fallbackCopy').textContent = message; $('deviceStatus').textContent = '演示模式'; $('recordButton').disabled = false; toast('已进入演示模式'); }
-    async function toggleCamera() { if (cameraStarting || recording) return; facingMode = facingMode === 'user' ? 'environment' : 'user'; await enableCamera(); }
+    function toggleCamera() { return enableCamera(facingMode === 'user' ? 'environment' : 'user'); }
 
     function updateExposureControl() {
       const track = stream?.getVideoTracks()[0];
@@ -535,12 +546,9 @@
 
     function updateTimer() { $('timer').textContent = formatDuration(elapsed); }
     function startRecording() {
-      saveEditor();
-      if (!scriptText()) { toast("请先填写当前语言的稿件"); return; }
       promptOffset = 0;
       setPromptPaused(false);
       renderPrompt();
-      if (!stream) { toast('请先开启相机；当前将只运行提词演示'); recording = true; setRecordingUi(); startPrompt(); startClock(); return; }
       recordedChunks = [];
       recording = false;
       const recordingStream = directCameraRecording ? stream : makeRecordingStream();
@@ -621,9 +629,25 @@
     $('pausePromptButton').addEventListener('click', () => setPromptPaused(!promptPaused));
     function resetPrompt() { promptOffset = 0; renderPrompt(); toast('提词已回到开头'); }
 
-    $('enableCameraButton').addEventListener('click', enableCamera);
+    $('enableCameraButton').addEventListener('click', () => { if (!hasLiveCamera()) enableCamera(); });
     $('flipCameraButton').addEventListener('click', toggleCamera);
-    $('recordButton').addEventListener('click', () => recording ? stopRecording() : startRecording());
+    function hasLiveCamera() {
+      return stream?.getVideoTracks()[0]?.readyState === 'live';
+    }
+    $('recordButton').addEventListener('click', async () => {
+      if (recording) {
+        stopRecording();
+        return;
+      }
+      if (cameraStarting) return;
+      saveEditor();
+      if (!scriptText()) {
+        toast('请先填写当前语言的稿件');
+        return;
+      }
+      if (!hasLiveCamera()) await enableCamera();
+      if (hasLiveCamera()) startRecording();
+    });
     $('resetPromptButton').addEventListener('click', resetPrompt);
     $('langZh').addEventListener('click', () => switchLanguage('zh'));
     $('langEn').addEventListener('click', () => switchLanguage('en'));
