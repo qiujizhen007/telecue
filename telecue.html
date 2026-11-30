@@ -164,6 +164,10 @@
     }
     .modal-backdrop { position: fixed; inset: 0; display: grid; place-items: center; padding: 18px; background: rgba(0,0,0,.65); z-index: 20; }
     .modal-backdrop[hidden] { display: none; }
+    .locator-modal { width: min(560px, 100%); max-height: 90dvh; display: flex; flex-direction: column; gap: 10px; }
+    .locator-results { overflow: auto; min-height: 0; display: grid; gap: 6px; }
+    .locator-results button { text-align: left; padding: 8px 12px; overflow-wrap: anywhere; }
+    .focus-mode #locateScriptButton[disabled] { display: none; }
     .modal { width: min(450px, 100%); border: 1px solid var(--line); border-radius: 10px; background: var(--panel); padding: 20px; }
     .modal h2 { font-size: 18px; }
     .modal p { margin-top: 8px; color: var(--muted); font-size: 13px; line-height: 1.5; }
@@ -231,6 +235,7 @@
             </div>
             <button class="control-button" id="focusModeButton" type="button" aria-pressed="false">全屏提词</button>
             <span class="control-copy" id="recordCopy">录制时提词仍在预览层，视频不会包含文字。</span>
+            <button class="control-button" id="locateScriptButton" type="button">定位文稿</button>
             <button class="control-button" id="resetPromptButton" type="button">回到开头</button>
             <button class="control-button" id="flipCameraButton" type="button" title="切换前后摄像头">切换镜头</button>
             <button class="control-button" id="landscapeLockButton" type="button" aria-pressed="false">锁定横屏</button>
@@ -288,6 +293,16 @@
     </main>
   </div>
   <div class="toast" id="toast" role="status"></div>
+  <div class="modal-backdrop" id="locatorModal" hidden>
+    <div class="modal locator-modal" role="dialog" aria-modal="true" aria-labelledby="locatorTitle">
+      <h2 id="locatorTitle">定位文稿</h2>
+      <label class="field-label" for="locatorQuery">搜索要接着录的句子</label>
+      <input class="text-input" id="locatorQuery" type="search" autocomplete="off">
+      <button class="control-button" id="resumePromptButton" type="button" hidden>从上次停录处继续</button>
+      <div class="locator-results" id="locatorResults"></div>
+      <div class="modal-actions"><button class="control-button" id="closeLocatorButton" type="button">关闭</button></div>
+    </div>
+  </div>
   <div class="modal-backdrop" id="helpModal" hidden><div class="modal" role="dialog" aria-modal="true" aria-labelledby="helpTitle"><h2 id="helpTitle">三步开始</h2><p>1. 可直接点“开始录制”。如果相机尚未开启，权限获准后会接着录制。<br>2. 选择或编辑稿件，拖动速度滑块。iPhone 采用相机直录，导出尺寸以设备实际提供为准，亮度和对比度只应用到预览。<br>3. 轻点提词区暂停或继续，按住拖动可定位。<br>4. 全屏或录制时，蓝牙键盘及翻页器可用空格、回车、上一页、下一页或左右方向键暂停和继续。</p><div class="modal-actions"><button class="primary-button" id="closeHelpButton" type="button">知道了</button></div></div></div>
 
   <script>
@@ -320,6 +335,9 @@
     let elapsed = 0;
     let timerInterval = null;
     let promptOffset = 0;
+    let promptStartIndex = 0;
+    let promptStartBody = '';
+    let finalizing = false;
     let promptPaused = false;
     let focusMode = false;
     let landscapeLocked = false;
@@ -381,13 +399,90 @@
       const script = activeScript();
       $('scriptTitle').value = script?.title || '';
       $('scriptBody').value = scriptText(script);
+      promptStartIndex = 0;
+      promptStartBody = scriptText(script);
       promptOffset = 0;
       renderPrompt();
       renderScripts();
       updateWordCount();
     }
     function updateWordCount() { const words = countWords($('scriptBody').value); $('wordCount').textContent = `${words} ${languageSettings[language].unit} · 预计 ${formatDuration(words / Number($('speedRange').value) * 60)}`; }
-    function renderPrompt() { $('scriptScroll').textContent = scriptText(); $('scriptScroll').style.transform = `translateY(${promptOffset}px)`; }
+    function currentPromptText() { return scriptText().slice(promptStartBody === scriptText() ? promptStartIndex : 0); }
+    function renderPrompt() { $('scriptScroll').textContent = currentPromptText(); $('scriptScroll').style.transform = `translateY(${promptOffset}px)`; }
+    function scriptSections(body) {
+      const sections = [];
+      for (const line of body.matchAll(/[^\r\n]+/g)) {
+        const parts = typeof Intl.Segmenter === 'function'
+          ? new Intl.Segmenter(language === 'en' ? 'en' : 'zh', { granularity: 'sentence' }).segment(line[0])
+          : [{ index: 0, segment: line[0] }];
+        for (const part of parts) {
+          const text = part.segment.trim();
+          if (text) sections.push({ index: line.index + part.index + part.segment.indexOf(text), text });
+        }
+      }
+      return sections;
+    }
+    function locatePrompt(index) {
+      promptStartBody = scriptText();
+      promptStartIndex = index;
+      promptOffset = 0;
+      renderPrompt();
+    }
+    function checkpointKey() { return 'telecue-stop:' + activeId + ':' + language; }
+    function readCheckpoint() {
+      const saved = JSON.parse(localStorage.getItem(checkpointKey()) || 'null');
+      return saved?.body === scriptText() ? saved.index : null;
+    }
+    function rememberPromptPosition() {
+      if (!activeId || !scriptText()) return;
+      const node = $('scriptScroll').firstChild;
+      const start = promptStartBody === scriptText() ? promptStartIndex : 0;
+      if (!node) return;
+      const range = document.createRange();
+      const box = $('teleprompter').getBoundingClientRect();
+      const rotated = focusMode && landscapeLocked && portraitViewport.matches;
+      const readingEdge = rotated ? -(box.right - box.width * .25) : box.top + box.height * .25;
+      const sections = scriptSections(scriptText()).filter(section => section.index >= start);
+      let best = start;
+      for (const section of sections) {
+        const index = section.index - start;
+        if (index >= node.length) break;
+        range.setStart(node, index);
+        range.setEnd(node, index + 1);
+        const rect = range.getBoundingClientRect();
+        const point = rotated ? -rect.right : rect.top;
+        if (point > readingEdge) break;
+        best = section.index;
+      }
+      try { localStorage.setItem(checkpointKey(), JSON.stringify({ body: scriptText(), index: best })); }
+      catch { toast('未能保存停录位置，可用文稿搜索继续'); }
+    }
+    function showLocatorResults() {
+      const query = $('locatorQuery').value.trim().toLocaleLowerCase();
+      const matches = scriptSections(scriptText()).filter(section => section.text.toLocaleLowerCase().includes(query));
+      const results = $('locatorResults');
+      results.replaceChildren();
+      for (const section of matches) {
+        const option = document.createElement('button');
+        option.type = 'button';
+        option.className = 'control-button';
+        option.textContent = section.text;
+        option.addEventListener('click', () => choosePromptPosition(section.index));
+        results.append(option);
+      }
+      if (!matches.length) results.textContent = '没有找到匹配的句子';
+    }
+    function closeLocator() {
+      $('locatorModal').hidden = true;
+      $('locateScriptButton').focus();
+    }
+    function choosePromptPosition(index) {
+      if (index === null) return;
+      locatePrompt(index);
+      closeLocator();
+      toast('已定位，下次录制将从这里开始');
+    }
+
     function persist() { localStorage.setItem('telecue-scripts', JSON.stringify(scripts)); }
 
     function saveEditor() {
@@ -559,19 +654,32 @@
       try { recorder = new MediaRecorder(recordingStream, recorderOptions); }
       catch { recorder = new MediaRecorder(recordingStream); }
       recorder.ondataavailable = event => { if (event.data.size) recordedChunks.push(event.data); };
-      recorder.onstop = saveRecording;
-      recorder.start(); recording = true; setRecordingUi(); startPrompt(); startClock();
+      recorder.onstop = () => {
+        try { saveRecording(); }
+        finally {
+          finalizing = false;
+          $('recordButton').disabled = cameraStarting;
+        }
+      };
+      recorder.start(1000); recording = true; setRecordingUi(); startPrompt(); startClock();
     }
-    function stopRecording() { if (recorder && recorder.state !== 'inactive') recorder.stop(); recording = false; cancelAnimationFrame(canvasFrame); recordingCanvas = null; setRecordingUi(); stopClock(); stopPrompt(); if (!recorder) toast('演示已结束，开启相机后即可保存视频'); }
+    function stopRecording() {
+      rememberPromptPosition();
+      if (recorder && recorder.state !== 'inactive') {
+        finalizing = true;
+        $('recordButton').disabled = true;
+        recorder.stop();
+      } recording = false; cancelAnimationFrame(canvasFrame); recordingCanvas = null; setRecordingUi(); stopClock(); stopPrompt(); if (!recorder) toast('演示已结束，开启相机后即可保存视频'); }
     function saveRecording() { const mimeType = recorder.mimeType || recordedChunks[0]?.type || 'video/webm'; const blob = new Blob(recordedChunks, { type: mimeType }); const extension = mimeType.includes('mp4') ? 'mp4' : 'webm'; const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = `telecue-${new Date().toISOString().slice(0,10)}.${extension}`; link.click(); setTimeout(() => URL.revokeObjectURL(link.href), 1000); toast(`视频已导出（${extension.toUpperCase()}）`); }
     function setRecordingUi() { document.body.classList.toggle('recording', recording); $('recordLabel').textContent = recording ? '停止录制' : '开始录制'; $('recordCopy').textContent = recording ? '录像进行中，轻点提词区域可恢复滚动。' : '录制时提词仍在预览层，视频不会包含文字。'; $('liveText').textContent = recording ? 'REC' : 'PREVIEW'; $('aspectSelect').disabled = recording;
+      $('locateScriptButton').disabled = recording;
       $('exposureRange').disabled = recording || !exposureCapability; renderScripts(); }
     function startClock() { elapsed = 0; updateTimer(); clearInterval(timerInterval); timerInterval = setInterval(() => { elapsed += 1; updateTimer(); }, 1000); }
     function stopClock() { clearInterval(timerInterval); timerInterval = null; }
     function startPrompt() {
       stopPrompt();
       const text = $('scriptScroll');
-      const count = Math.max(1, countWords(scriptText()));
+      const count = Math.max(1, countWords(currentPromptText()));
       let lastTime = performance.now();
       promptLoop = setInterval(() => {
         const now = performance.now();
@@ -627,7 +735,7 @@
       renderFocusMode();
     });
     $('pausePromptButton').addEventListener('click', () => setPromptPaused(!promptPaused));
-    function resetPrompt() { promptOffset = 0; renderPrompt(); toast('提词已回到开头'); }
+    function resetPrompt() { locatePrompt(0); toast('提词已回到开头'); }
 
     $('enableCameraButton').addEventListener('click', () => { if (!hasLiveCamera()) enableCamera(); });
     $('flipCameraButton').addEventListener('click', toggleCamera);
@@ -639,7 +747,7 @@
         stopRecording();
         return;
       }
-      if (cameraStarting) return;
+      if (cameraStarting || finalizing) return;
       saveEditor();
       if (!scriptText()) {
         toast('请先填写当前语言的稿件');
@@ -649,6 +757,22 @@
       if (hasLiveCamera()) startRecording();
     });
     $('resetPromptButton').addEventListener('click', resetPrompt);
+    $('locateScriptButton').addEventListener('click', () => {
+      if (recording) return;
+      saveEditor();
+      if (!scriptText()) { toast('请先填写当前语言的稿件'); return; }
+      $('locatorQuery').value = '';
+      $('resumePromptButton').hidden = readCheckpoint() === null;
+      showLocatorResults();
+      $('locatorModal').hidden = false;
+      $('closeLocatorButton').focus();
+    });
+    $('locatorQuery').addEventListener('input', showLocatorResults);
+    $('closeLocatorButton').addEventListener('click', closeLocator);
+    $('resumePromptButton').addEventListener('click', () => choosePromptPosition(readCheckpoint()));
+    $('locatorModal').addEventListener('click', event => {
+      if (event.target === $('locatorModal')) closeLocator();
+    });
     $('langZh').addEventListener('click', () => switchLanguage('zh'));
     $('langEn').addEventListener('click', () => switchLanguage('en'));
     $('speedRange').addEventListener('input', event => {
@@ -766,6 +890,7 @@
       const index = scripts.findIndex(script => script.id === id);
       if (index < 0 || !confirm(`删除「${scripts[index].title}」及其中英文正文？`)) return;
       if (id !== activeId) saveEditor();
+      for (const lang of ['zh', 'en']) localStorage.removeItem('telecue-stop:' + id + ':' + lang);
       scripts.splice(index, 1);
       persist();
       selectScript(id === activeId ? scripts[index]?.id : activeId);
@@ -787,6 +912,10 @@
     });
     document.addEventListener('keydown', event => {
       if (event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey || event.isComposing) return;
+      if (!$('locatorModal').hidden) {
+        if (event.key === 'Escape') { event.preventDefault(); closeLocator(); }
+        return;
+      }
       if (event.key === 'Escape' && focusMode) {
         event.preventDefault();
         toggleFocusMode();
