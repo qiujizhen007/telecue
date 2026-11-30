@@ -49,7 +49,7 @@
     .studio { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(330px, .78fr); gap: 18px;  }
     .camera-card, .scripts-card { border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); overflow: hidden; }
     .camera-card { display: flex; flex-direction: column; min-height: 610px; }
-    .aspect-bar { display: flex; align-items: center; gap: 8px; padding: 0 12px 10px; }
+    .aspect-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 0 12px 10px; }
     .aspect-bar select { min-height: 36px; padding: 4px 8px; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; font: inherit; }
     .landscape-hint { margin: 0; min-width: 0; color: var(--muted); font-size: 12px; }
     .camera-stage { position: relative; flex: none; width: min(100%, 440px); max-height: 68svh; aspect-ratio: 9 / 16; margin: 0 auto; background: #0b0d0e; overflow: hidden; }
@@ -226,6 +226,8 @@
           <div class="aspect-bar">
             <label class="field-label" for="aspectSelect">拍摄画幅</label>
             <select id="aspectSelect"><option value="9:16">9:16 竖屏</option><option value="3:4">3:4 竖屏</option><option value="16:9">16:9 横屏 720p</option><option value="16:9-1080">16:9 横屏 1080p</option></select>
+            <label class="field-label" for="recordFormat">录制格式</label>
+            <select id="recordFormat"><option value="mp4">MP4</option><option value="webm">WebM（兼容测试）</option></select>
             <p class="landscape-hint" id="landscapeHint" hidden>横拿手机拍摄</p>
           </div>
           <div class="camera-controls">
@@ -640,28 +642,66 @@
     }
 
     function updateTimer() { $('timer').textContent = formatDuration(elapsed); }
+    const recordingFormats = {
+      mp4: ['video/mp4'],
+      webm: ['video/webm;codecs=vp8,opus', 'video/webm']
+    };
+    function supportedRecordingType(format) {
+      if (typeof MediaRecorder === 'undefined') return undefined;
+      return recordingFormats[format].find(type => MediaRecorder.isTypeSupported?.(type));
+    }
+    function setupRecordingFormat() {
+      const select = $('recordFormat');
+      for (const option of select.options) {
+        option.disabled = !supportedRecordingType(option.value);
+      }
+      const saved = localStorage.getItem('telecue-record-format');
+      const preferred = saved === 'mp4' || saved === 'webm' ? saved : directCameraRecording ? 'webm' : 'mp4';
+      select.value = supportedRecordingType(preferred) ? preferred : supportedRecordingType('mp4') ? 'mp4' : supportedRecordingType('webm') ? 'webm' : '';
+    }
     function startRecording() {
+      const format = $('recordFormat').value;
+      const mimeType = Object.hasOwn(recordingFormats, format) && supportedRecordingType(format);
+      if (!mimeType) { toast('当前浏览器不支持该录制格式'); return; }
       promptOffset = 0;
       setPromptPaused(false);
       renderPrompt();
       recordedChunks = [];
       recording = false;
-      const recordingStream = directCameraRecording ? stream : makeRecordingStream();
-      const preferredTypes = ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm'];
-      const supportedType = preferredTypes.find(type => MediaRecorder.isTypeSupported?.(type));
-      const recorderOptions = supportedType ? { mimeType: supportedType } : {};
+      const recorderOptions = { mimeType };
       if (aspect === '16:9-1080') recorderOptions.videoBitsPerSecond = 8_000_000;
-      try { recorder = new MediaRecorder(recordingStream, recorderOptions); }
-      catch { recorder = new MediaRecorder(recordingStream); }
+      try {
+        const recordingStream = directCameraRecording ? stream : makeRecordingStream();
+        recorder = new MediaRecorder(recordingStream, recorderOptions);
+      } catch {
+        recording = false;
+        cancelAnimationFrame(canvasFrame);
+        recordingCanvas = null;
+        recorder = null;
+        toast('无法以所选格式录制，请切换格式后重试');
+        return;
+      }
       recorder.ondataavailable = event => { if (event.data.size) recordedChunks.push(event.data); };
       recorder.onstop = () => {
         try { saveRecording(); }
         finally {
           finalizing = false;
           $('recordButton').disabled = cameraStarting;
+          $('recordFormat').disabled = false;
         }
       };
-      recorder.start(1000); recording = true; setRecordingUi(); startPrompt(); startClock();
+      try {
+        if (format === 'webm') recorder.start();
+        else recorder.start(1000);
+      } catch {
+        recording = false;
+        cancelAnimationFrame(canvasFrame);
+        recordingCanvas = null;
+        recorder = null;
+        toast('录制启动失败，请切换格式后重试');
+        return;
+      }
+      recording = true; setRecordingUi(); startPrompt(); startClock();
     }
     function stopRecording() {
       rememberPromptPosition();
@@ -670,9 +710,10 @@
         $('recordButton').disabled = true;
         recorder.stop();
       } recording = false; cancelAnimationFrame(canvasFrame); recordingCanvas = null; setRecordingUi(); stopClock(); stopPrompt(); if (!recorder) toast('演示已结束，开启相机后即可保存视频'); }
-    function saveRecording() { const mimeType = recorder.mimeType || recordedChunks[0]?.type || 'video/webm'; const blob = new Blob(recordedChunks, { type: mimeType }); const extension = mimeType.includes('mp4') ? 'mp4' : 'webm'; const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = `telecue-${new Date().toISOString().slice(0,10)}.${extension}`; link.click(); setTimeout(() => URL.revokeObjectURL(link.href), 1000); toast(`视频已导出（${extension.toUpperCase()}）`); }
+    function saveRecording() { if (!recordedChunks.length) { toast('没有收到可保存的录制数据'); return; } const mimeType = recordedChunks[0].type || recorder.mimeType || supportedRecordingType($('recordFormat').value); const blob = new Blob(recordedChunks, { type: mimeType }); const extension = mimeType.includes('mp4') ? 'mp4' : 'webm'; const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = `telecue-${new Date().toISOString().slice(0,10)}.${extension}`; link.click(); setTimeout(() => URL.revokeObjectURL(link.href), 1000); toast(`视频已导出（${extension.toUpperCase()}）`); }
     function setRecordingUi() { document.body.classList.toggle('recording', recording); $('recordLabel').textContent = recording ? '停止录制' : '开始录制'; $('recordCopy').textContent = recording ? '录像进行中，轻点提词区域可恢复滚动。' : '录制时提词仍在预览层，视频不会包含文字。'; $('liveText').textContent = recording ? 'REC' : 'PREVIEW'; $('aspectSelect').disabled = recording;
       $('locateScriptButton').disabled = recording;
+      $('recordFormat').disabled = recording || finalizing;
       $('exposureRange').disabled = recording || !exposureCapability; renderScripts(); }
     function startClock() { elapsed = 0; updateTimer(); clearInterval(timerInterval); timerInterval = setInterval(() => { elapsed += 1; updateTimer(); }, 1000); }
     function stopClock() { clearInterval(timerInterval); timerInterval = null; }
@@ -755,6 +796,12 @@
       }
       if (!hasLiveCamera()) await enableCamera();
       if (hasLiveCamera()) startRecording();
+    });
+    $('recordFormat').addEventListener('wheel', event => {
+      if (document.activeElement === event.currentTarget) event.preventDefault();
+    }, { passive: false });
+    $('recordFormat').addEventListener('change', event => {
+      localStorage.setItem('telecue-record-format', event.target.value);
     });
     $('resetPromptButton').addEventListener('click', resetPrompt);
     $('locateScriptButton').addEventListener('click', () => {
@@ -933,6 +980,7 @@
 
     selectScript(activeId); renderLanguage(); setPromptPaused(false); $('recordButton').disabled = false;
     renderAspect();
+    setupRecordingFormat();
     if (document.visibilityState === 'visible') enableCamera();
     document.addEventListener('visibilitychange', recoverCamera);
     window.addEventListener('pageshow', event => { if (event.persisted) recoverCamera(); });
